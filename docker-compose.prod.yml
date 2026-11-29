@@ -8,6 +8,9 @@ services:
       NODE_ENV: production
       PORT: 3001
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+    extra_hosts:
+      # Linux does not provide host.docker.internal automatically.
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${HOST_PORT:-3001}:3001"
     healthcheck:

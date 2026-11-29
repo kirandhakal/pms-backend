@@ -30,3 +30,4 @@ FEATURES.md
 
 .env.docker
 !docs/DEPLOYMENT.md
+!docs/ORACLE_CLOUD_DEPLOYMENT.md
