@@ -1,7 +1,6 @@
+import { InitialSchema1796391030334 } from "../migrations/1796391030334-InitialSchema";
 import { ProjectDocument, ProjectDocumentLink, OrganizationResource, ResourceAllocation } from '../entities/ProjectAssets';
-import { ProjectManagement1794900000000 } from '../migrations/1794900000000-ProjectManagement';
 import { Notification } from "../entities/Notification";
-import { Notifications1794800000000 } from "../migrations/1794800000000-Notifications";
 import "reflect-metadata";
 import { DataSource } from "typeorm";
 import { User } from "../entities/User";
@@ -112,6 +111,5 @@ export const AppDataSource = new DataSource({
         MinutesOfMeeting,
         MomActionItem,
     ],
-    migrations: [ProjectManagement1794900000000, Notifications1794800000000, ReliableChat1794700000000, ChatMedia1794700001000, ContactSubmissions1795000000000],
-    subscribers: [],
+    migrations: [InitialSchema1796391030334], subscribers: [],
 });
