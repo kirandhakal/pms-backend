@@ -4,10 +4,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AppDataSource = void 0;
+const _1796391030334_InitialSchema_1 = require("../migrations/1796391030334-InitialSchema");
 const ProjectAssets_1 = require("../entities/ProjectAssets");
-const _1794900000000_ProjectManagement_1 = require("../migrations/1794900000000-ProjectManagement");
 const Notification_1 = require("../entities/Notification");
-const _1794800000000_Notifications_1 = require("../migrations/1794800000000-Notifications");
 require("reflect-metadata");
 const typeorm_1 = require("typeorm");
 const User_1 = require("../entities/User");
@@ -36,7 +35,6 @@ const ProjectMember_1 = require("../entities/ProjectMember");
 const OrganizationPermission_1 = require("../entities/OrganizationPermission");
 const UserOrganization_1 = require("../entities/UserOrganization");
 const ContactSubmission_1 = require("../entities/ContactSubmission");
-const _1795000000000_ContactSubmissions_1 = require("../migrations/1795000000000-ContactSubmissions");
 // New entities
 const TeamRole_1 = require("../entities/TeamRole");
 const TeamMembership_1 = require("../entities/TeamMembership");
@@ -47,9 +45,7 @@ const MeetingNote_1 = require("../entities/MeetingNote");
 const MinutesOfMeeting_1 = require("../entities/MinutesOfMeeting");
 const MomActionItem_1 = require("../entities/MomActionItem");
 const ProjectMessage_1 = require("../entities/ProjectMessage");
-const _1794700000000_ReliableChat_1 = require("../migrations/1794700000000-ReliableChat");
 const ChatAttachment_1 = require("../entities/ChatAttachment");
-const _1794700001000_ChatMedia_1 = require("../migrations/1794700001000-ChatMedia");
 const ChatEvent_1 = require("../entities/ChatEvent");
 const dotenv_1 = __importDefault(require("dotenv"));
 dotenv_1.default.config();
@@ -113,6 +109,5 @@ exports.AppDataSource = new typeorm_1.DataSource({
         MinutesOfMeeting_1.MinutesOfMeeting,
         MomActionItem_1.MomActionItem,
     ],
-    migrations: [_1794900000000_ProjectManagement_1.ProjectManagement1794900000000, _1794800000000_Notifications_1.Notifications1794800000000, _1794700000000_ReliableChat_1.ReliableChat1794700000000, _1794700001000_ChatMedia_1.ChatMedia1794700001000, _1795000000000_ContactSubmissions_1.ContactSubmissions1795000000000],
-    subscribers: [],
+    migrations: [_1796391030334_InitialSchema_1.InitialSchema1796391030334], subscribers: [],
 });
