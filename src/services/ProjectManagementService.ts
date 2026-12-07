@@ -1,3 +1,4 @@
+import { planSchema, savePlan } from "./ProjectPlanning";
 import { Brackets, In, IsNull } from 'typeorm';
 import { z } from 'zod';
 import { AppDataSource as db } from '../config/data-source';
@@ -46,18 +47,21 @@ export async function listProjects(userId:string, orgId:string) {
 export async function createProject(userId:string, orgId:string, input:unknown) {
  const org=await organizationAccess(userId,orgId);
  if(!org.admin) throw new ApiError('Organization owner or admin required',403);
- const data=z.object({name:z.string().trim().min(1).max(150), description:z.string().max(10000).optional(),color:z.string().max(30).optional(),startDate:day.optional(),endDate:day.optional(),teamLeadId:z.uuid().optional(),memberIds:z.array(z.uuid()).max(500).optional()}).parse(input);
+ const data=z.object({plan:planSchema.optional(),name:z.string().trim().min(1).max(150), description:z.string().max(10000).optional(),color:z.string().max(30).optional(),startDate:day.optional(),endDate:day.optional(),teamLeadId:z.uuid().optional(),memberIds:z.array(z.uuid()).max(500).optional()}).parse(input);
  if(data.startDate && data.endDate && data.startDate>data.endDate) throw new ApiError('End date precedes start date',400);
- for(const id of new Set([...(data.memberIds || []),...(data.teamLeadId?[data.teamLeadId]:[])])) await organizationAccess(id,orgId);
+ const managerId=data.plan?.managerId ?? userId;
+ const plannedMembers=[managerId,data.plan?.productOwnerId,data.plan?.scrumMasterId,...(data.plan?.teams.map(t=>t.leaderId)??[])].filter((id):id is string=>!!id);
+ for(const id of new Set([...plannedMembers,...(data.memberIds || []),...(data.teamLeadId?[data.teamLeadId]:[])])) await organizationAccess(id,orgId);
  return db.transaction(async m=>{
   // The legacy project FK uses a team with the organization's ID.
   const team=await m.query('SELECT id FROM teams WHERE id=$1',[orgId]);
   if(!team.length) throw new ApiError('Organization has no linked team; repair its legacy organization mapping first',409);
   const workflow=await m.save(Workflow,m.create(Workflow,{name:`${data.name} Workflow`,organizationId:orgId,createdById:userId,settings:{allowBackwardTransition:true}}));
-  const stages=await m.save(WorkflowStage,PROJECT_WORKFLOW_STAGES.map(s=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:s.order,color:s.color,isDefault:s.isDefault,isFinal:s.isFinal,settings:{category:s.category,assignedRole:s.assignedRole,visibleToRoles:s.visibleToRoles}})));
+  const stages=data.plan ? await m.save(WorkflowStage,data.plan.stages.map((s,index)=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:index,isDefault:index===0,isFinal:index===data.plan!.stages.length-1,color:"#2563eb",settings:{maxWipLimit:s.wipLimit,requireApproval:s.approval}}))) : await m.save(WorkflowStage,PROJECT_WORKFLOW_STAGES.map(s=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:s.order,color:s.color,isDefault:s.isDefault,isFinal:s.isFinal,settings:{category:s.category,assignedRole:s.assignedRole,visibleToRoles:s.visibleToRoles}})));
   workflow.transitions=stages.slice(0,-1).flatMap((s,i)=>[{fromStageId:s.id,toStageId:stages[i+1].id},{fromStageId:stages[i+1].id,toStageId:s.id}]); await m.save(workflow);
-  const p=await m.save(Project,m.create(Project,{name:data.name,description:data.description,color:data.color,managerId:userId,teamId:orgId,teamLeadId:data.teamLeadId,workflowId:workflow.id,startDate:data.startDate?new Date(data.startDate):undefined,endDate:data.endDate?new Date(data.endDate):undefined}));
-  for(const id of new Set([userId,...(data.memberIds||[]),...(data.teamLeadId?[data.teamLeadId]:[])])) await m.save(ProjectMember,m.create(ProjectMember,{projectId:p.id,userId:id,role:id===userId?ProjectMemberRole.PROJECT_MANAGER:id===data.teamLeadId?ProjectMemberRole.TEAM_LEAD:ProjectMemberRole.MEMBER}));
+  const p=await m.save(Project,m.create(Project,{name:data.name,description:data.description,color:data.color,managerId,teamId:orgId,teamLeadId:data.teamLeadId,workflowId:workflow.id,startDate:data.startDate?new Date(data.startDate):undefined,endDate:data.endDate?new Date(data.endDate):undefined}));
+  for(const id of new Set([userId,...plannedMembers,...(data.memberIds||[]),...(data.teamLeadId?[data.teamLeadId]:[])])) await m.save(ProjectMember,m.create(ProjectMember,{projectId:p.id,userId:id,role:id===managerId?ProjectMemberRole.PROJECT_MANAGER:id===data.teamLeadId?ProjectMemberRole.TEAM_LEAD:ProjectMemberRole.MEMBER}));
+  if(data.plan) await savePlan(m,p,data.plan,userId);
   return p;
  });
 }

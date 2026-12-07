@@ -14,6 +14,7 @@ exports.overlaps = overlaps;
 exports.allocateResource = allocateResource;
 exports.releaseResource = releaseResource;
 exports.report = report;
+const ProjectPlanning_1 = require("./ProjectPlanning");
 const typeorm_1 = require("typeorm");
 const zod_1 = require("zod");
 const data_source_1 = require("../config/data-source");
@@ -64,10 +65,12 @@ async function createProject(userId, orgId, input) {
     const org = await (0, ProjectAccess_1.organizationAccess)(userId, orgId);
     if (!org.admin)
         throw new errorHandler_1.ApiError('Organization owner or admin required', 403);
-    const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(150), description: zod_1.z.string().max(10000).optional(), color: zod_1.z.string().max(30).optional(), startDate: exports.day.optional(), endDate: exports.day.optional(), teamLeadId: zod_1.z.uuid().optional(), memberIds: zod_1.z.array(zod_1.z.uuid()).max(500).optional() }).parse(input);
+    const data = zod_1.z.object({ plan: ProjectPlanning_1.planSchema.optional(), name: zod_1.z.string().trim().min(1).max(150), description: zod_1.z.string().max(10000).optional(), color: zod_1.z.string().max(30).optional(), startDate: exports.day.optional(), endDate: exports.day.optional(), teamLeadId: zod_1.z.uuid().optional(), memberIds: zod_1.z.array(zod_1.z.uuid()).max(500).optional() }).parse(input);
     if (data.startDate && data.endDate && data.startDate > data.endDate)
         throw new errorHandler_1.ApiError('End date precedes start date', 400);
-    for (const id of new Set([...(data.memberIds || []), ...(data.teamLeadId ? [data.teamLeadId] : [])]))
+    const managerId = data.plan?.managerId ?? userId;
+    const plannedMembers = [managerId, data.plan?.productOwnerId, data.plan?.scrumMasterId, ...(data.plan?.teams.map(t => t.leaderId) ?? [])].filter((id) => !!id);
+    for (const id of new Set([...plannedMembers, ...(data.memberIds || []), ...(data.teamLeadId ? [data.teamLeadId] : [])]))
         await (0, ProjectAccess_1.organizationAccess)(id, orgId);
     return data_source_1.AppDataSource.transaction(async (m) => {
         // The legacy project FK uses a team with the organization's ID.
@@ -75,12 +78,14 @@ async function createProject(userId, orgId, input) {
         if (!team.length)
             throw new errorHandler_1.ApiError('Organization has no linked team; repair its legacy organization mapping first', 409);
         const workflow = await m.save(Workflow_1.Workflow, m.create(Workflow_1.Workflow, { name: `${data.name} Workflow`, organizationId: orgId, createdById: userId, settings: { allowBackwardTransition: true } }));
-        const stages = await m.save(WorkflowStage_1.WorkflowStage, workflow_stages_1.PROJECT_WORKFLOW_STAGES.map(s => m.create(WorkflowStage_1.WorkflowStage, { workflowId: workflow.id, name: s.name, order: s.order, color: s.color, isDefault: s.isDefault, isFinal: s.isFinal, settings: { category: s.category, assignedRole: s.assignedRole, visibleToRoles: s.visibleToRoles } })));
+        const stages = data.plan ? await m.save(WorkflowStage_1.WorkflowStage, data.plan.stages.map((s, index) => m.create(WorkflowStage_1.WorkflowStage, { workflowId: workflow.id, name: s.name, order: index, isDefault: index === 0, isFinal: index === data.plan.stages.length - 1, color: "#2563eb", settings: { maxWipLimit: s.wipLimit, requireApproval: s.approval } }))) : await m.save(WorkflowStage_1.WorkflowStage, workflow_stages_1.PROJECT_WORKFLOW_STAGES.map(s => m.create(WorkflowStage_1.WorkflowStage, { workflowId: workflow.id, name: s.name, order: s.order, color: s.color, isDefault: s.isDefault, isFinal: s.isFinal, settings: { category: s.category, assignedRole: s.assignedRole, visibleToRoles: s.visibleToRoles } })));
         workflow.transitions = stages.slice(0, -1).flatMap((s, i) => [{ fromStageId: s.id, toStageId: stages[i + 1].id }, { fromStageId: stages[i + 1].id, toStageId: s.id }]);
         await m.save(workflow);
-        const p = await m.save(Project_1.Project, m.create(Project_1.Project, { name: data.name, description: data.description, color: data.color, managerId: userId, teamId: orgId, teamLeadId: data.teamLeadId, workflowId: workflow.id, startDate: data.startDate ? new Date(data.startDate) : undefined, endDate: data.endDate ? new Date(data.endDate) : undefined }));
-        for (const id of new Set([userId, ...(data.memberIds || []), ...(data.teamLeadId ? [data.teamLeadId] : [])]))
-            await m.save(ProjectMember_1.ProjectMember, m.create(ProjectMember_1.ProjectMember, { projectId: p.id, userId: id, role: id === userId ? ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER : id === data.teamLeadId ? ProjectMember_1.ProjectMemberRole.TEAM_LEAD : ProjectMember_1.ProjectMemberRole.MEMBER }));
+        const p = await m.save(Project_1.Project, m.create(Project_1.Project, { name: data.name, description: data.description, color: data.color, managerId, teamId: orgId, teamLeadId: data.teamLeadId, workflowId: workflow.id, startDate: data.startDate ? new Date(data.startDate) : undefined, endDate: data.endDate ? new Date(data.endDate) : undefined }));
+        for (const id of new Set([userId, ...plannedMembers, ...(data.memberIds || []), ...(data.teamLeadId ? [data.teamLeadId] : [])]))
+            await m.save(ProjectMember_1.ProjectMember, m.create(ProjectMember_1.ProjectMember, { projectId: p.id, userId: id, role: id === managerId ? ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER : id === data.teamLeadId ? ProjectMember_1.ProjectMemberRole.TEAM_LEAD : ProjectMember_1.ProjectMemberRole.MEMBER }));
+        if (data.plan)
+            await (0, ProjectPlanning_1.savePlan)(m, p, data.plan, userId);
         return p;
     });
 }

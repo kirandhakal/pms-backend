@@ -36,6 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const ProjectPlanning_1 = require("../services/ProjectPlanning");
 const express_1 = __importStar(require("express"));
 const promises_1 = require("stream/promises");
 const exceljs_1 = __importDefault(require("exceljs"));
@@ -72,6 +73,9 @@ router.get('/documents/:documentId/content', wrap(async (req, res) => {
     res.set({ 'Content-Type': d.mimeType, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(d.name)}`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'" });
     await (0, promises_1.pipeline)(object.Body, res);
 }));
+router.get('/planning-options', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningOptions)(req.user.id, org(req)))));
+router.get('/:id/planning-report', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningReport)(req.user.id, org(req), id(req)))));
+router.post('/:id/planning-report', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningReport)(req.user.id, org(req), id(req), zod_1.z.string().max(10000).parse(req.body?.notes)))));
 router.get('/:id', wrap(async (req, res) => res.json((await pm.projectDetail(req.user.id, org(req), id(req))).project)));
 router.get('/:id/summary', wrap(async (req, res) => res.json(await pm.projectDetail(req.user.id, org(req), id(req)))));
 router.get('/:id/workflow', wrap(async (req, res) => { const d = await pm.projectDetail(req.user.id, org(req), id(req)); res.json({ data: { project: d.project, viewerRole: d.viewerRole, workflow: { id: d.project.workflowId, stages: d.stages, tasks: d.tasks } } }); }));

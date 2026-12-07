@@ -1,3 +1,4 @@
+import { planningOptions, planningReport } from "../services/ProjectPlanning";
 import express, { Router, Response, NextFunction } from 'express';
 import { pipeline } from 'stream/promises';
 import { Readable } from 'stream';
@@ -29,6 +30,9 @@ router.get('/documents/:documentId/content',wrap(async(req,res)=>{
  res.set({'Content-Type':d.mimeType,'Content-Disposition':`${inline?'inline':'attachment'}; filename*=UTF-8''${encodeURIComponent(d.name)}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"});
  await pipeline(object.Body as Readable,res);
 }));
+router.get('/planning-options',wrap(async(req,res)=>res.json(await planningOptions(req.user!.id,org(req)))));
+router.get('/:id/planning-report',wrap(async(req,res)=>res.json(await planningReport(req.user!.id,org(req),id(req)))));
+router.post('/:id/planning-report',wrap(async(req,res)=>res.json(await planningReport(req.user!.id,org(req),id(req),z.string().max(10000).parse(req.body?.notes)))));
 router.get('/:id',wrap(async(req,res)=>res.json((await pm.projectDetail(req.user!.id,org(req),id(req))).project)));
 router.get('/:id/summary',wrap(async(req,res)=>res.json(await pm.projectDetail(req.user!.id,org(req),id(req)))));
 router.get('/:id/workflow',wrap(async(req,res)=>{const d=await pm.projectDetail(req.user!.id,org(req),id(req));res.json({data:{project:d.project,viewerRole:d.viewerRole,workflow:{id:d.project.workflowId,stages:d.stages,tasks:d.tasks}}});}));
