@@ -107,38 +107,6 @@ class OrganizationService {
         const teams = await this.teamRepo.find({ where, relations: ["members"], order: { createdAt: "DESC" }, take: 30 });
         return teams.map((team) => ({ id: team.id, name: team.name, createdAt: team.createdAt, membersCount: team.members?.length ?? 0 }));
     }
-    async joinOrganization(actorId, teamId) {
-        const user = await this.userRepo.findOne({ where: { id: actorId }, relations: ["team"] });
-        if (!user)
-            throw new Error("User not found");
-        const team = await this.teamRepo.findOne({ where: { id: teamId } });
-        if (!team)
-            throw new Error("Organization not found");
-        user.team = team;
-        user.organizationId = team.id;
-        if (user.legacyRole !== User_1.UserRole.SUPER_ADMIN && user.legacyRole !== User_1.UserRole.SUDO_ADMIN) {
-            user.legacyRole = User_1.UserRole.MEMBER;
-        }
-        const savedUser = await this.userRepo.save(user);
-        const existingMembership = await this.userOrganizationRepo.findOne({
-            where: { userId: user.id, organizationId: team.id }
-        });
-        if (!existingMembership) {
-            await this.userOrganizationRepo.save(this.userOrganizationRepo.create({
-                userId: user.id,
-                organizationId: team.id,
-                role: UserOrganization_1.OrgMemberRole.MEMBER
-            }));
-        }
-        await this.activityLogService.log({
-            action: ActivityLog_1.ActivityAction.MEMBER_JOINED,
-            actorId,
-            targetUserId: actorId,
-            teamId,
-            details: `${savedUser.fullName} joined ${team.name}`
-        });
-        return savedUser;
-    }
     frontendBaseUrl() {
         return (process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:3000").replace(/\/$/, "");
     }
@@ -317,6 +285,9 @@ class OrganizationService {
         const user = await this.userRepo.findOne({ where: { id: actorId }, relations: ["team"] });
         if (!user)
             throw new Error("User not found");
+        if (!invite.metadata?.isLinkInvite && invite.email?.toLowerCase() !== user.email.toLowerCase()) {
+            throw new Error("Invitation belongs to a different email address");
+        }
         const existingMembership = await this.userOrganizationRepo.findOne({
             where: { userId: actorId, organizationId: teamId },
         });

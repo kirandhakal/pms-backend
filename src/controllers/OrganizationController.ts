@@ -63,9 +63,7 @@ export class OrganizationController {
                 res.json(result);
                 return;
             }
-            const { teamId } = req.body;
-            const member = await organizationService.joinOrganization(actorId, teamId);
-            res.json(member);
+            res.status(403).json({ message: "A valid organization invitation is required." });
         } catch (err: any) {
             res.status(400).json({ message: err.message });
         }
