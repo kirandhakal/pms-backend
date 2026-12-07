@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const personal_routes_1 = __importDefault(require("./personal.routes"));
 const notification_routes_1 = __importDefault(require("./notification.routes"));
 const express_1 = require("express");
 const auth_routes_1 = __importDefault(require("./auth.routes"));
@@ -22,6 +23,7 @@ const public_meeting_routes_1 = __importDefault(require("./public-meeting.routes
 const contact_routes_1 = __importDefault(require("./contact.routes"));
 const chat_1 = require("../realtime/chat");
 const router = (0, express_1.Router)();
+router.use("/personal", personal_routes_1.default);
 router.use("/chat", chat_1.chatRouter);
 router.use("/notifications", notification_routes_1.default);
 router.use("/auth", auth_routes_1.default);

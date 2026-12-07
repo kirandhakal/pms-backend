@@ -1,3 +1,4 @@
+import personalRoutes from "./personal.routes";
 import notificationRoutes from "./notification.routes";
 import { Router } from "express";
 import authRoutes from "./auth.routes";
@@ -19,6 +20,7 @@ import contactRoutes from "./contact.routes";
 import { chatRouter } from "../realtime/chat";
 
 const router = Router();
+router.use("/personal", personalRoutes);
 router.use("/chat", chatRouter);
 
 router.use("/notifications", notificationRoutes);
