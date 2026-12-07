@@ -40,6 +40,9 @@ export class Project {
     @JoinColumn({ name: "managerId" })
     manager!: User;
 
+    @Column({default:"project"})
+    visibility!: string;
+
     @Column()
     managerId!: string;
 

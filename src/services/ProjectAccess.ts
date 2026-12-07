@@ -31,6 +31,7 @@ export async function projectAccess(userId: string, projectId: string, organizat
     const member = await m.findOneBy(ProjectMember, { projectId, userId });
     if (!org.admin && !member && project.managerId !== userId && project.teamLeadId !== userId) throw new ApiError('Project access denied', 403);
     const role = project.managerId === userId ? 'PROJECT_MANAGER' : project.teamLeadId === userId ? 'TEAM_LEAD' : member?.role || (org.admin ? 'ORG_CREATOR' : 'MEMBER');
+    if (project.visibility === "management" && !org.admin && role !== "PROJECT_MANAGER" && role !== "TEAM_LEAD") throw new ApiError("Project access denied",403);
     const manageMembers = org.admin || role === 'PROJECT_MANAGER';
     return { ...org, project, role, manageMembers, manage: manageMembers || role === 'TEAM_LEAD' };
 }

@@ -1,4 +1,5 @@
-import { planningOptions, planningReport } from "../services/ProjectPlanning";
+import { AppDataSource as db } from "../config/data-source";
+import { iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
 import express, { Router, Response, NextFunction } from 'express';
 import { pipeline } from 'stream/promises';
 import { Readable } from 'stream';
@@ -8,7 +9,7 @@ import { authenticate, AuthRequest } from '../middlewares/auth';
 import { ApiError } from '../middlewares/errorHandler';
 import * as pm from '../services/ProjectManagementService';
 import * as docs from '../services/ProjectDocumentService';
-import { organizationAccess } from '../services/ProjectAccess';
+import { organizationAccess, projectAccess } from '../services/ProjectAccess';
 
 const router=Router();router.use(authenticate);
 function org(req:AuthRequest) {
@@ -16,7 +17,7 @@ function org(req:AuthRequest) {
  if (!value) throw new ApiError('Select an organization workspace to access projects',400);
  return z.uuid().parse(value);
 }
-const wrap=(fn:(req:AuthRequest,res:Response)=>Promise<unknown>)=>async(req:AuthRequest,res:Response,next:NextFunction)=>{try{await fn(req,res);}catch(e){next(e instanceof z.ZodError?new ApiError(e.issues.map(i=>i.message).join('; '),400):e);}};
+const wrap=(fn:(req:AuthRequest,res:Response)=>Promise<unknown>)=>async(req:AuthRequest,res:Response,next:NextFunction)=>{try{await fn(req,res);}catch(e){next(e instanceof Error && "code" in e && e.code==="P0001" ? new ApiError((e as Error).message,409) : e instanceof z.ZodError?new ApiError(e.issues.map(i=>i.message).join('; '),400):e);}};
 const id=(req:AuthRequest)=>z.uuid().parse(req.params.id);
 router.get('/',wrap(async(req,res)=>res.json(await pm.listProjects(req.user!.id,org(req)))));
 router.post('/',wrap(async(req,res)=>res.status(201).json(await pm.createProject(req.user!.id,org(req),req.body))));
@@ -31,6 +32,20 @@ router.get('/documents/:documentId/content',wrap(async(req,res)=>{
  await pipeline(object.Body as Readable,res);
 }));
 router.get('/planning-options',wrap(async(req,res)=>res.json(await planningOptions(req.user!.id,org(req)))));
+router.post('/:id/stages/:stageId/approve',wrap(async(req,res)=>{
+ const projectId=id(req);
+ const access=await projectAccess(req.user!.id,projectId,org(req));
+ if(!access.manageMembers) throw new ApiError("Project manager required",403);
+ const stage=z.uuid().parse(req.params.stageId);
+ const saved=await db.query(`INSERT INTO project_phase_approvals(stage_id,approved_by)
+     SELECT s.id,$2 FROM workflow_stages s JOIN projects p ON p."workflowId"=s."workflowId"
+     JOIN project_plans plan ON plan.project_id=p.id WHERE s.id=$1 AND p.id=$3 AND s.settings->>'requireApproval'='true'
+     ON CONFLICT(stage_id) DO UPDATE SET approved_by=project_phase_approvals.approved_by RETURNING stage_id`,[stage,req.user!.id,projectId]);
+ if(!saved.length) throw new ApiError("Approval stage not found",404);
+ res.json({message:"Phase approved"});
+}));
+router.get('/:id/iterations',wrap(async(req,res)=>res.json(await iterations(req.user!.id,org(req),id(req)))));
+router.post('/:id/iterations',wrap(async(req,res)=>{await updateIteration(req.user!.id,org(req),id(req),req.body);res.json({message:"Saved"});}));
 router.get('/:id/planning-report',wrap(async(req,res)=>res.json(await planningReport(req.user!.id,org(req),id(req)))));
 router.post('/:id/planning-report',wrap(async(req,res)=>res.json(await planningReport(req.user!.id,org(req),id(req),z.string().max(10000).parse(req.body?.notes)))));
 router.get('/:id',wrap(async(req,res)=>res.json((await pm.projectDetail(req.user!.id,org(req),id(req))).project)));

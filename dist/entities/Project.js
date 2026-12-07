@@ -48,6 +48,10 @@ __decorate([
     __metadata("design:type", User_1.User)
 ], Project.prototype, "manager", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ default: "project" }),
+    __metadata("design:type", String)
+], Project.prototype, "visibility", void 0);
+__decorate([
     (0, typeorm_1.Column)(),
     __metadata("design:type", String)
 ], Project.prototype, "managerId", void 0);

@@ -40,6 +40,8 @@ async function projectAccess(userId, projectId, organizationId, m = data_source_
     if (!org.admin && !member && project.managerId !== userId && project.teamLeadId !== userId)
         throw new errorHandler_1.ApiError('Project access denied', 403);
     const role = project.managerId === userId ? 'PROJECT_MANAGER' : project.teamLeadId === userId ? 'TEAM_LEAD' : member?.role || (org.admin ? 'ORG_CREATOR' : 'MEMBER');
+    if (project.visibility === "management" && !org.admin && role !== "PROJECT_MANAGER" && role !== "TEAM_LEAD")
+        throw new errorHandler_1.ApiError("Project access denied", 403);
     const manageMembers = org.admin || role === 'PROJECT_MANAGER';
     return { ...org, project, role, manageMembers, manage: manageMembers || role === 'TEAM_LEAD' };
 }

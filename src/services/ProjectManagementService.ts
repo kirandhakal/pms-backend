@@ -42,6 +42,7 @@ export async function listProjects(userId:string, orgId:string) {
  const org=await organizationAccess(userId,orgId);
  const q=db.getRepository(Project).createQueryBuilder('p').where('p."teamId" = :org',{org:orgId});
  if (!org.admin) q.andWhere('(p."managerId" = :uid OR p."teamLeadId" = :uid OR EXISTS (SELECT 1 FROM project_members pm WHERE pm."projectId"=p.id AND pm."userId"=:uid))',{uid:userId});
+ if (!org.admin) q.andWhere(`(p.visibility='project' OR p."managerId"=:uid OR p."teamLeadId"=:uid OR EXISTS (SELECT 1 FROM project_members pm WHERE pm."projectId"=p.id AND pm."userId"=:uid AND pm.role IN ('PROJECT_MANAGER','TEAM_LEAD')))`,{uid:userId});
  return q.orderBy('p.createdAt','DESC').getMany();
 }
 export async function createProject(userId:string, orgId:string, input:unknown) {
@@ -58,8 +59,8 @@ export async function createProject(userId:string, orgId:string, input:unknown) 
   if(!team.length) throw new ApiError('Organization has no linked team; repair its legacy organization mapping first',409);
   const workflow=await m.save(Workflow,m.create(Workflow,{name:`${data.name} Workflow`,organizationId:orgId,createdById:userId,settings:{allowBackwardTransition:true}}));
   const stages=data.plan ? await m.save(WorkflowStage,data.plan.stages.map((s,index)=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:index,isDefault:index===0,isFinal:index===data.plan!.stages.length-1,color:"#2563eb",settings:{maxWipLimit:s.wipLimit,requireApproval:s.approval}}))) : await m.save(WorkflowStage,PROJECT_WORKFLOW_STAGES.map(s=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:s.order,color:s.color,isDefault:s.isDefault,isFinal:s.isFinal,settings:{category:s.category,assignedRole:s.assignedRole,visibleToRoles:s.visibleToRoles}})));
-  workflow.transitions=stages.slice(0,-1).flatMap((s,i)=>[{fromStageId:s.id,toStageId:stages[i+1].id},{fromStageId:stages[i+1].id,toStageId:s.id}]); await m.save(workflow);
-  const p=await m.save(Project,m.create(Project,{name:data.name,description:data.description,color:data.color,managerId,teamId:orgId,teamLeadId:data.teamLeadId,workflowId:workflow.id,startDate:data.startDate?new Date(data.startDate):undefined,endDate:data.endDate?new Date(data.endDate):undefined}));
+  workflow.transitions=stages.slice(0,-1).flatMap((s,i)=>{const forward={fromStageId:s.id,toStageId:stages[i+1].id};return data.plan?.methodology==="waterfall"?[forward]:[forward,{fromStageId:stages[i+1].id,toStageId:s.id}];}); await m.save(workflow);
+  const p=await m.save(Project,m.create(Project,{name:data.name,description:data.description,color:data.color,managerId,visibility:data.plan?.visibility??"project",teamId:orgId,teamLeadId:data.teamLeadId,workflowId:workflow.id,startDate:data.startDate?new Date(data.startDate):undefined,endDate:data.endDate?new Date(data.endDate):undefined}));
   for(const id of new Set([userId,...plannedMembers,...(data.memberIds||[]),...(data.teamLeadId?[data.teamLeadId]:[])])) await m.save(ProjectMember,m.create(ProjectMember,{projectId:p.id,userId:id,role:id===managerId?ProjectMemberRole.PROJECT_MANAGER:id===data.teamLeadId?ProjectMemberRole.TEAM_LEAD:ProjectMemberRole.MEMBER}));
   if(data.plan) await savePlan(m,p,data.plan,userId);
   return p;

@@ -36,6 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const data_source_1 = require("../config/data-source");
 const ProjectPlanning_1 = require("../services/ProjectPlanning");
 const express_1 = __importStar(require("express"));
 const promises_1 = require("stream/promises");
@@ -58,7 +59,7 @@ const wrap = (fn) => async (req, res, next) => { try {
     await fn(req, res);
 }
 catch (e) {
-    next(e instanceof zod_1.z.ZodError ? new errorHandler_1.ApiError(e.issues.map(i => i.message).join('; '), 400) : e);
+    next(e instanceof Error && "code" in e && e.code === "P0001" ? new errorHandler_1.ApiError(e.message, 409) : e instanceof zod_1.z.ZodError ? new errorHandler_1.ApiError(e.issues.map(i => i.message).join('; '), 400) : e);
 } };
 const id = (req) => zod_1.z.uuid().parse(req.params.id);
 router.get('/', wrap(async (req, res) => res.json(await pm.listProjects(req.user.id, org(req)))));
@@ -74,6 +75,22 @@ router.get('/documents/:documentId/content', wrap(async (req, res) => {
     await (0, promises_1.pipeline)(object.Body, res);
 }));
 router.get('/planning-options', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningOptions)(req.user.id, org(req)))));
+router.post('/:id/stages/:stageId/approve', wrap(async (req, res) => {
+    const projectId = id(req);
+    const access = await (0, ProjectAccess_1.projectAccess)(req.user.id, projectId, org(req));
+    if (!access.manageMembers)
+        throw new errorHandler_1.ApiError("Project manager required", 403);
+    const stage = zod_1.z.uuid().parse(req.params.stageId);
+    const saved = await data_source_1.AppDataSource.query(`INSERT INTO project_phase_approvals(stage_id,approved_by)
+     SELECT s.id,$2 FROM workflow_stages s JOIN projects p ON p."workflowId"=s."workflowId"
+     JOIN project_plans plan ON plan.project_id=p.id WHERE s.id=$1 AND p.id=$3 AND s.settings->>'requireApproval'='true'
+     ON CONFLICT(stage_id) DO UPDATE SET approved_by=project_phase_approvals.approved_by RETURNING stage_id`, [stage, req.user.id, projectId]);
+    if (!saved.length)
+        throw new errorHandler_1.ApiError("Approval stage not found", 404);
+    res.json({ message: "Phase approved" });
+}));
+router.get('/:id/iterations', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.iterations)(req.user.id, org(req), id(req)))));
+router.post('/:id/iterations', wrap(async (req, res) => { await (0, ProjectPlanning_1.updateIteration)(req.user.id, org(req), id(req), req.body); res.json({ message: "Saved" }); }));
 router.get('/:id/planning-report', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningReport)(req.user.id, org(req), id(req)))));
 router.post('/:id/planning-report', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningReport)(req.user.id, org(req), id(req), zod_1.z.string().max(10000).parse(req.body?.notes)))));
 router.get('/:id', wrap(async (req, res) => res.json((await pm.projectDetail(req.user.id, org(req), id(req))).project)));
