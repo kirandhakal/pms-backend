@@ -16,7 +16,8 @@
     "migration:run": "npm run build && typeorm migration:run -d dist/config/data-source.js",
     "cleanup:chat-attachments": "node dist/scripts/cleanup-chat-attachments.js",
     "test:projects": "npm run build && node --test tests/projects.test.cjs",
-    "cleanup:project-documents": "node dist/scripts/cleanup-project-documents.js"
+    "cleanup:project-documents": "node dist/scripts/cleanup-project-documents.js",
+    "test:password-recovery": "npm run build && node --test tests/password-recovery.test.cjs"
   },
   "keywords": [],
   "author": "",
