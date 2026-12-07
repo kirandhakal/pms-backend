@@ -1,5 +1,9 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
+const onboarding_routes_1 = __importDefault(require("./onboarding.routes"));
 const ProjectAccess_1 = require("../services/ProjectAccess");
 const errorHandler_1 = require("../middlewares/errorHandler");
 const zod_1 = require("zod");
@@ -9,7 +13,7 @@ const OrganizationController_1 = require("../controllers/OrganizationController"
 const router = (0, express_1.Router)();
 const organizationController = new OrganizationController_1.OrganizationController();
 router.use(auth_1.authenticate);
-router.post("/", organizationController.create);
+router.use(onboarding_routes_1.default);
 router.get("/search", organizationController.search);
 router.post("/join", organizationController.join);
 router.get("/invites/:token/preview", organizationController.invitePreview);

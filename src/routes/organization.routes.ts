@@ -1,3 +1,4 @@
+import onboarding from "./onboarding.routes";
 import { organizationAccess } from "../services/ProjectAccess";
 import { ApiError } from "../middlewares/errorHandler";
 import { z } from "zod";
@@ -10,7 +11,7 @@ const organizationController = new OrganizationController();
 
 router.use(authenticate);
 
-router.post("/", organizationController.create);
+router.use(onboarding);
 router.get("/search", organizationController.search);
 router.post("/join", organizationController.join);
 router.get("/invites/:token/preview", organizationController.invitePreview);

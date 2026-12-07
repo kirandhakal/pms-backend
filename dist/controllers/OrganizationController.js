@@ -5,21 +5,6 @@ const OrganizationServiceClean_1 = require("../services/OrganizationServiceClean
 const User_1 = require("../entities/User");
 const organizationService = new OrganizationServiceClean_1.OrganizationService();
 class OrganizationController {
-    async create(req, res) {
-        try {
-            const actorId = req.user?.id;
-            const { name } = req.body;
-            if (!actorId) {
-                res.status(401).json({ message: "Unauthorized" });
-                return;
-            }
-            const org = await organizationService.createOrganization(actorId, name);
-            res.status(201).json(org);
-        }
-        catch (err) {
-            res.status(400).json({ message: err.message });
-        }
-    }
     async search(req, res) {
         try {
             const q = req.query.q;
