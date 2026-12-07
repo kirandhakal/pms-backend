@@ -10,7 +10,11 @@ import * as docs from '../services/ProjectDocumentService';
 import { organizationAccess } from '../services/ProjectAccess';
 
 const router=Router();router.use(authenticate);
-function org(req:AuthRequest) {return z.uuid().parse(req.get('X-Organization-Id')||req.user?.organizationId||req.user?.teamId);}
+function org(req:AuthRequest) {
+ const value=req.get('X-Organization-Id')||req.user?.organizationId||req.user?.teamId;
+ if (!value) throw new ApiError('Select an organization workspace to access projects',400);
+ return z.uuid().parse(value);
+}
 const wrap=(fn:(req:AuthRequest,res:Response)=>Promise<unknown>)=>async(req:AuthRequest,res:Response,next:NextFunction)=>{try{await fn(req,res);}catch(e){next(e instanceof z.ZodError?new ApiError(e.issues.map(i=>i.message).join('; '),400):e);}};
 const id=(req:AuthRequest)=>z.uuid().parse(req.params.id);
 router.get('/',wrap(async(req,res)=>res.json(await pm.listProjects(req.user!.id,org(req)))));

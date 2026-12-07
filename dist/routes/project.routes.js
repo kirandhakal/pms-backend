@@ -47,7 +47,12 @@ const docs = __importStar(require("../services/ProjectDocumentService"));
 const ProjectAccess_1 = require("../services/ProjectAccess");
 const router = (0, express_1.Router)();
 router.use(auth_1.authenticate);
-function org(req) { return zod_1.z.uuid().parse(req.get('X-Organization-Id') || req.user?.organizationId || req.user?.teamId); }
+function org(req) {
+    const value = req.get('X-Organization-Id') || req.user?.organizationId || req.user?.teamId;
+    if (!value)
+        throw new errorHandler_1.ApiError('Select an organization workspace to access projects', 400);
+    return zod_1.z.uuid().parse(value);
+}
 const wrap = (fn) => async (req, res, next) => { try {
     await fn(req, res);
 }

@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AppDataSource = void 0;
+const _1796600000000_PasswordRecovery_1 = require("../migrations/1796600000000-PasswordRecovery");
 const _1796391030334_InitialSchema_1 = require("../migrations/1796391030334-InitialSchema");
 const ProjectAssets_1 = require("../entities/ProjectAssets");
 const Notification_1 = require("../entities/Notification");
@@ -109,5 +110,5 @@ exports.AppDataSource = new typeorm_1.DataSource({
         MinutesOfMeeting_1.MinutesOfMeeting,
         MomActionItem_1.MomActionItem,
     ],
-    migrations: [_1796391030334_InitialSchema_1.InitialSchema1796391030334], subscribers: [],
+    migrations: [_1796391030334_InitialSchema_1.InitialSchema1796391030334, _1796600000000_PasswordRecovery_1.PasswordRecovery1796600000000], subscribers: [],
 });

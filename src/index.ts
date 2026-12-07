@@ -1,3 +1,4 @@
+import { rateLimit } from './middlewares/rateLimit';
 import "reflect-metadata";
 import { createServer } from "http";
 import { attachChat } from "./realtime/chat";
@@ -29,7 +30,7 @@ app.get("/health/ready", async (_req, res) => {
     }
 });
 
-app.use("/api", routes);
+app.use("/api", rateLimit("api-ip", 300, 60), routes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 

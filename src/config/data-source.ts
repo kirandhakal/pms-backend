@@ -1,3 +1,4 @@
+import { PasswordRecovery1796600000000 } from '../migrations/1796600000000-PasswordRecovery';
 import { InitialSchema1796391030334 } from "../migrations/1796391030334-InitialSchema";
 import { ProjectDocument, ProjectDocumentLink, OrganizationResource, ResourceAllocation } from '../entities/ProjectAssets';
 import { Notification } from "../entities/Notification";
@@ -111,5 +112,5 @@ export const AppDataSource = new DataSource({
         MinutesOfMeeting,
         MomActionItem,
     ],
-    migrations: [InitialSchema1796391030334], subscribers: [],
+    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000], subscribers: [],
 });

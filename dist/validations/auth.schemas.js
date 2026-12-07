@@ -9,7 +9,7 @@ exports.registerSchema = zod_1.z.object({
 });
 exports.loginSchema = zod_1.z.object({
     email: zod_1.z.email().trim().toLowerCase(),
-    password: zod_1.z.string().min(1)
+    password: zod_1.z.string().min(1).max(128)
 });
 exports.updateProfileSchema = zod_1.z.object({
     fullName: zod_1.z.string().trim().min(2).max(100).optional(),
