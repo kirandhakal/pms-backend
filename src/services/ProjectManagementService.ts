@@ -102,7 +102,7 @@ export async function projectDetail(userId:string, orgId:string, id:string) {
  return {project:a.project, members:members.map(x=>({id:x.id,userId:x.userId,role:x.role,user:publicUser(x.user)})),tasks:tasks.map(t=>{
   const rules=stages.find(s=>s.id===t.stageId)?.settings?.rules;
   return {...t,canTransition:a.manage || t.assigneeId===userId || !!rules?.members.includes(userId) || !!rules?.roles.includes(a.role)};
- }),stages,summary:taskSummary(tasks),loggedHours:permittedLogs.reduce((s,w)=>s+Number(w.hours),0),worklogs:permittedLogs,permissions:{manage:a.manage,manageMembers:a.manageMembers,manageCatalog:a.admin,actions:Object.fromEntries(['tasks','workload','workflow','approvals','members','kpi','reports','documents','resources'].map(key=>[key,a.can(key)]))},viewerRole:a.role};
+ }),stages,summary:taskSummary(tasks),loggedHours:permittedLogs.reduce((s,w)=>s+Number(w.hours),0),worklogs:permittedLogs,permissions:{manage:a.manage,manageMembers:a.manageMembers,manageCatalog:a.admin,actions:Object.fromEntries(['tasks','capacity','workload','workflow','approvals','members','kpi','reports','documents','resources'].map(key=>[key,a.can(key)]))},viewerRole:a.role};
 }
 export async function updateMember(userId:string,orgId:string,id:string,input:unknown) {
  const data=z.object({userId:z.uuid(),role:z.nativeEnum(ProjectMemberRole)}).parse(input);

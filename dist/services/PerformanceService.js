@@ -70,9 +70,13 @@ function calculateMetrics(definitions, tasks, events, logs, range, methodology, 
             evidence = rows.map(t => t.id);
         }
         else if (d.metric === 'lead_hours' || d.metric === 'cycle_hours') {
-            const rows = done.filter(t => d.metric === 'lead_hours' || t.startDate);
-            values = rows.map(t => Math.max(0, (new Date(t.completedAt).getTime() - new Date(d.metric === 'lead_hours' ? t.createdAt : t.startDate).getTime()) / 3600000));
-            evidence = rows.map(t => t.id);
+            for (const t of done) {
+                const start = d.metric === 'lead_hours' ? t.createdAt : events.filter(e => e.taskId === t.id && e.type === TaskActivity_1.TaskActivityType.STAGE_CHANGED).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0]?.createdAt;
+                if (start) {
+                    values.push(Math.max(0, (new Date(t.completedAt).getTime() - new Date(start).getTime()) / 3600000));
+                    evidence.push(t.id);
+                }
+            }
         }
         else if (d.metric === 'rework_rate') {
             const rows = events.filter(e => eligible.some(t => t.id === e.taskId) && inRange(e.createdAt) && e.type === TaskActivity_1.TaskActivityType.STAGE_CHANGED);

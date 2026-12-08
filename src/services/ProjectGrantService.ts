@@ -4,7 +4,7 @@ import {projectAccess} from './ProjectAccess';
 import {ProjectMember} from '../entities/ProjectMember';
 import {ApiError} from '../middlewares/errorHandler';
 import {lockProject} from './ProjectWorkflow';
-export const projectPermissions=['tasks','workload','workflow','approvals','members','kpi','reports','documents','resources'] as const;
+export const projectPermissions=['tasks','capacity','workload','workflow','approvals','members','kpi','reports','documents','resources'] as const;
 export async function permissionGrants(actor:string,org:string,id:string,input?:unknown){
  return db.transaction(async m=>{
   if(input!==undefined)await lockProject(m,id,org);

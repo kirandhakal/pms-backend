@@ -2,7 +2,7 @@ import {permissionGrants} from "../services/ProjectGrantService";
 import {projectCalendar} from "../services/ProjectCalendarService";
 import {archiveReport,reportArchives,reportSchedule,csvCell} from "../services/ReportArchiveService";
 import {kpiConfig,evaluateKpis,kpiHistory,correction} from "../services/PerformanceService";
-import { workloadReport, capacityException, removeCapacityException, saveThresholds } from "../services/WorkloadService";
+import { workloadReport, saveProjectCapacity, capacityException, removeCapacityException, saveThresholds } from "../services/WorkloadService";
 import { capacityReport,saveCapacity } from "../services/CapacityService";
 import { AppDataSource as db } from "../config/data-source";
 import { flowReport, iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
@@ -34,6 +34,7 @@ router.put('/capacity',wrap(async(req,res)=>res.json(await saveCapacity(req.user
 router.post('/capacity/exceptions',wrap(async(req,res)=>res.json(await capacityException(req.user!.id,org(req),req.body))));
 router.delete('/capacity/exceptions/:exceptionId',wrap(async(req,res)=>res.json(await removeCapacityException(req.user!.id,org(req),z.uuid().parse(req.params.exceptionId)))));
 router.put('/capacity/thresholds',wrap(async(req,res)=>res.json(await saveThresholds(req.user!.id,org(req),req.body))));
+router.post('/:id/capacity',wrap(async(req,res)=>res.json(await saveProjectCapacity(req.user!.id,org(req),id(req),req.body))));
 router.get('/:id/workload',wrap(async(req,res)=>res.json(await workloadReport(req.user!.id,org(req),id(req),req.query))));
 router.get('/eligible-members',wrap(async(req,res)=>res.json(await pm.eligibleMembers(req.user!.id,org(req)))));
 router.get('/capabilities',wrap(async(req,res)=>res.json({create:(await organizationAccess(req.user!.id,org(req))).admin})));

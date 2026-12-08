@@ -52,7 +52,7 @@ async function visibleStages(access, userId, m = data_source_1.AppDataSource.man
     if (!access.project.workflowId)
         return [];
     const stages = await m.find(WorkflowStage_1.WorkflowStage, { where: { workflowId: access.project.workflowId, isActive: true }, order: { order: 'ASC' } });
-    if (access.manage)
+    if (access.manage || access.can("workflow"))
         return stages;
     const membership = await m.find(WorkflowStageMember_1.WorkflowStageMember, { where: { userId } });
     return stages.filter(s => stageVisible(s, access.role, membership.some(x => x.stageId === s.id)));
