@@ -10,6 +10,10 @@ export class ProjectDocument {
  @ManyToOne(() => Organization, { onDelete: 'CASCADE' }) @JoinColumn({name:'organizationId'}) organization!: Organization;
  @Column({type:'uuid', nullable:true}) projectId!: string | null;
  @ManyToOne(() => Project, {onDelete:'CASCADE'}) @JoinColumn({name:'projectId'}) project?: Project;
+ @Column({type:'uuid',nullable:true}) stageId!: string | null;
+ @Column({type:'uuid',nullable:true}) taskId!: string | null;
+ @Column({type:'uuid',nullable:true}) meetingId!: string | null;
+ @Column({type:'uuid',nullable:true}) previousVersionId!: string | null;
  @Column() name!: string;
  @Column() mimeType!: string;
  @Column('int') size!: number;
