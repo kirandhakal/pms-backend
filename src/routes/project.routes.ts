@@ -1,6 +1,6 @@
 import {permissionGrants} from "../services/ProjectGrantService";
 import {projectCalendar} from "../services/ProjectCalendarService";
-import {archiveReport,reportArchives,reportSchedule,csvCell} from "../services/ReportArchiveService";
+import {archiveReport,reportArchives,reportSchedule,shareReport,csvCell} from "../services/ReportArchiveService";
 import {kpiConfig,evaluateKpis,kpiHistory,correction,resolveCorrection} from "../services/PerformanceService";
 import { workloadReport, saveProjectCapacity, capacityException, removeCapacityException, saveThresholds } from "../services/WorkloadService";
 import { capacityReport,saveCapacity } from "../services/CapacityService";
@@ -105,6 +105,12 @@ router.delete('/:id/allocations/:allocationId',wrap(async(req,res)=>{await pm.re
 router.post('/:id/reports/archives',wrap(async(req,res)=>res.json(await archiveReport(req.user!.id,org(req),id(req),req.body))));
 router.get('/:id/reports/archives',wrap(async(req,res)=>res.json(await reportArchives(req.user!.id,org(req),id(req)))));
 router.get('/:id/reports/archives/:archiveId',wrap(async(req,res)=>res.json(await reportArchives(req.user!.id,org(req),id(req),z.uuid().parse(req.params.archiveId)))));
+router.post('/:id/reports/share',wrap(async(req,res)=>res.json(await shareReport(req.user!.id,org(req),id(req),req.body))));
+router.get('/:id/reports/archives/:archiveId/csv',wrap(async(req,res)=>{
+ const r=await reportArchives(req.user!.id,org(req),id(req),z.uuid().parse(req.params.archiveId));
+ res.set({'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="saved-report.csv"','Cache-Control':'private, no-store'});
+ res.send([['Task','Status','Due date'],...r.content.progress.tasks.map((t:{name:string;status:string;dueDate?:string})=>[t.name,t.status,t.dueDate])].map(row=>row.map(csvCell).join(',')).join('\r\n'));
+}));
 router.get('/:id/reports/schedule',wrap(async(req,res)=>res.json(await reportSchedule(req.user!.id,org(req),id(req)))));
 router.put('/:id/reports/schedule',wrap(async(req,res)=>res.json(await reportSchedule(req.user!.id,org(req),id(req),req.body))));
 router.get('/:id/reports/csv',wrap(async(req,res)=>{

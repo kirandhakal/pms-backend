@@ -1,6 +1,7 @@
+import {documentList} from "./ProjectDocumentService";
 import {z} from 'zod';
 import {AppDataSource as db} from '../config/data-source';
-import {projectAccess} from './ProjectAccess';
+import {projectAccess,visibleStages} from './ProjectAccess';
 import {report} from './ProjectManagementService';
 import {workloadReport,periodSchema} from './WorkloadService';
 import {ApiError} from '../middlewares/errorHandler';
@@ -18,11 +19,30 @@ export async function archiveReport(actor:string,org:string,id:string,input:unkn
  const content={progress,workload,iterations,methodology:plan?.methodology??'custom',plan:plan?.config??null,kpi:kpi??null};
  const [saved]=await db.query(`INSERT INTO project_report_archives(project_id,kind,starts,ends,workflow_version,kpi_version,content,actor,deduplication_key) VALUES($1,$9,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=excluded.deduplication_key RETURNING *`,[id,range.from,range.to,version,kpi?.config_version??0,content,actor,key??null,kind]);return saved;
 }
+async function canReadArchive(actor:string,org:string,id:string,row:any){
+ const access=await projectAccess(actor,id,org);
+ if(access.can('reports'))return;
+ const shared=await db.query('SELECT 1 FROM project_report_shares WHERE report_id=$1 AND user_id=$2',[row.id,actor]);
+ if(!shared.length)throw new ApiError('Report not shared with you',403);
+ const visible=new Set((await visibleStages(access,actor)).map(s=>s.id));
+ const documents=new Set((await documentList(actor,org,id,false)).map(d=>d.id));
+ if(row.content.progress.tasks.some((t:{stageId?:string})=>t.stageId&&!visible.has(t.stageId))||row.content.progress.documents.some((d:{id:string})=>!documents.has(d.id)))throw new ApiError('Report contains resources outside your current permissions',403);
+ // Cross-project workload and individual evidence require management access.
+ if(row.content.workload.members.some((m:{assignedHours:number;projectHours:number})=>m.assignedHours!==m.projectHours))throw new ApiError('Report contains cross-project allocations',403);
+}
 export async function reportArchives(actor:string,org:string,id:string,archiveId?:string){
  const access=await projectAccess(actor,id,org);
- if(!access.can("reports"))throw new ApiError('Historical management report permission required',403);
- if(archiveId){const [row]=await db.query('SELECT * FROM project_report_archives WHERE project_id=$1 AND id=$2',[id,archiveId]);if(!row)throw new ApiError('Report not found',404);return row;}
- return db.query('SELECT id,kind,starts,ends,workflow_version,kpi_version,created_at FROM project_report_archives WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100',[id]);
+ if(archiveId){const [row]=await db.query('SELECT * FROM project_report_archives WHERE project_id=$1 AND id=$2',[id,archiveId]);if(!row)throw new ApiError('Report not found',404);await canReadArchive(actor,org,id,row);return row;}
+ return db.query('SELECT id,kind,starts,ends,workflow_version,kpi_version,created_at FROM project_report_archives r WHERE project_id=$1 AND ($2 OR EXISTS(SELECT 1 FROM project_report_shares s WHERE s.report_id=r.id AND s.user_id=$3)) ORDER BY created_at DESC LIMIT 100',[id,access.can('reports'),actor]);
+}
+export async function shareReport(actor:string,org:string,id:string,input:unknown){
+ const data=z.object({reportId:z.uuid(),userId:z.uuid(),shared:z.boolean()}).strict().parse(input);
+ const access=await projectAccess(actor,id,org);if(!access.can('reports'))throw new ApiError('Report permission required',403);
+ await projectAccess(data.userId,id,org);
+ const [row]=await db.query('SELECT id FROM project_report_archives WHERE id=$1 AND project_id=$2',[data.reportId,id]);if(!row)throw new ApiError('Report not found',404);
+ if(data.shared)await db.query('INSERT INTO project_report_shares(report_id,user_id,actor) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[data.reportId,data.userId,actor]);
+ else await db.query('DELETE FROM project_report_shares WHERE report_id=$1 AND user_id=$2',[data.reportId,data.userId]);
+ return data;
 }
 export async function reportSchedule(actor:string,org:string,id:string,input?:unknown){
  const access=await projectAccess(actor,id,org);if(!access.can("reports"))throw new ApiError('Project manager required',403);

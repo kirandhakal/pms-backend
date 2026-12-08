@@ -152,6 +152,12 @@ router.delete('/:id/allocations/:allocationId', wrap(async (req, res) => { await
 router.post('/:id/reports/archives', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.archiveReport)(req.user.id, org(req), id(req), req.body))));
 router.get('/:id/reports/archives', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportArchives)(req.user.id, org(req), id(req)))));
 router.get('/:id/reports/archives/:archiveId', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportArchives)(req.user.id, org(req), id(req), zod_1.z.uuid().parse(req.params.archiveId)))));
+router.post('/:id/reports/share', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.shareReport)(req.user.id, org(req), id(req), req.body))));
+router.get('/:id/reports/archives/:archiveId/csv', wrap(async (req, res) => {
+    const r = await (0, ReportArchiveService_1.reportArchives)(req.user.id, org(req), id(req), zod_1.z.uuid().parse(req.params.archiveId));
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="saved-report.csv"', 'Cache-Control': 'private, no-store' });
+    res.send([['Task', 'Status', 'Due date'], ...r.content.progress.tasks.map((t) => [t.name, t.status, t.dueDate])].map(row => row.map(ReportArchiveService_1.csvCell).join(',')).join('\r\n'));
+}));
 router.get('/:id/reports/schedule', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportSchedule)(req.user.id, org(req), id(req)))));
 router.put('/:id/reports/schedule', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportSchedule)(req.user.id, org(req), id(req), req.body))));
 router.get('/:id/reports/csv', wrap(async (req, res) => {

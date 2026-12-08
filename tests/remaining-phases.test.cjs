@@ -51,7 +51,8 @@ test('workload, KPI versions, immutable reports, calendar sources and scoped gra
   await saveTask(...args,t.id,{name:'Changed after report'});
   const saved=await reportArchives(...args,snapshot.id);assert.equal(saved.content.progress.tasks[0].name,'Estimate');
   assert.equal((await archiveReport(...args,range,'test:'+p.id)).id,snapshot.id);
-  await assert.rejects(reportArchives(member.id,org,p.id),e=>e.statusCode===403);
+  assert.deepEqual(await reportArchives(member.id,org,p.id),[]);
+  await assert.rejects(reportArchives(member.id,org,p.id,snapshot.id),e=>e.statusCode===403);
   const today=new Date().toISOString().slice(0,10);
   const schedule=await reportSchedule(...args,{intervalDays:7,nextRun:today,enabled:true});
   await runReportSchedules();await runReportSchedules();
