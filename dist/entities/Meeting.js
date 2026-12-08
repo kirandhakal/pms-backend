@@ -58,6 +58,18 @@ __decorate([
     __metadata("design:type", String)
 ], Meeting.prototype, "projectId", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", String)
+], Meeting.prototype, "taskId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", String)
+], Meeting.prototype, "stageId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", String)
+], Meeting.prototype, "workgroupId", void 0);
+__decorate([
     (0, typeorm_1.ManyToOne)(() => Channel_1.Channel, { nullable: true, onDelete: "SET NULL" }),
     (0, typeorm_1.JoinColumn)({ name: "channelId" }),
     __metadata("design:type", Channel_1.Channel)

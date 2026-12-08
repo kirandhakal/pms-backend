@@ -56,7 +56,7 @@ class MeetingService {
         const inviteSlug = await this.makeInviteSlug(topic);
         const meeting = this.meetingRepo.create({
             organizationId: isPersonal ? undefined : data.organizationId,
-            projectId: data.projectId,
+            projectId: data.projectId, taskId: data.taskId, stageId: data.stageId, workgroupId: data.workgroupId,
             channelId: data.channelId,
             title: data.title,
             topic,
@@ -158,13 +158,6 @@ class MeetingService {
         }
         return qb.getMany();
     }
-    async getMeetingsByOrganization(organizationId, projectId) {
-        return this.listMeetings({
-            organizationId,
-            projectId,
-            userId: "", // unused when org set
-        });
-    }
     async updateMeeting(id, data) {
         const meeting = await this.meetingRepo.findOne({ where: { id } });
         if (!meeting)
@@ -183,6 +176,9 @@ class MeetingService {
             meeting.channelId = data.channelId;
         if (data.projectId !== undefined)
             meeting.projectId = data.projectId;
+        for (const key of ["taskId", "stageId", "workgroupId"])
+            if (data[key] !== undefined)
+                meeting[key] = data[key];
         if (data.visibility !== undefined) {
             meeting.visibility = data.visibility;
             if (data.visibility === Meeting_1.MeetingVisibility.PRIVATE) {

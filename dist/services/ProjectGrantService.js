@@ -8,7 +8,7 @@ const ProjectAccess_1 = require("./ProjectAccess");
 const ProjectMember_1 = require("../entities/ProjectMember");
 const errorHandler_1 = require("../middlewares/errorHandler");
 const ProjectWorkflow_1 = require("./ProjectWorkflow");
-exports.projectPermissions = ['tasks', 'workload', 'workflow', 'approvals', 'members', 'kpi', 'reports', 'documents', 'resources'];
+exports.projectPermissions = ['tasks', 'capacity', 'workload', 'workflow', 'approvals', 'members', 'kpi', 'reports', 'documents', 'resources'];
 async function permissionGrants(actor, org, id, input) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         if (input !== undefined)

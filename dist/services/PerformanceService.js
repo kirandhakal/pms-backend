@@ -8,6 +8,7 @@ exports.calculateMetrics = calculateMetrics;
 exports.evaluateKpis = evaluateKpis;
 exports.kpiHistory = kpiHistory;
 exports.correction = correction;
+exports.resolveCorrection = resolveCorrection;
 const zod_1 = require("zod");
 const typeorm_1 = require("typeorm");
 const data_source_1 = require("../config/data-source");
@@ -18,7 +19,7 @@ const TaskActivity_1 = require("../entities/TaskActivity");
 const Worklog_1 = require("../entities/Worklog");
 const errorHandler_1 = require("../middlewares/errorHandler");
 const ProjectWorkflow_1 = require("./ProjectWorkflow");
-exports.definitionSchema = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(150), description: zod_1.z.string().max(2000).default(''), metric: zod_1.z.enum(['on_time', 'completion', 'lead_hours', 'cycle_hours', 'rework_rate', 'estimation_accuracy', 'throughput']), target: zod_1.z.number().positive().max(1000000), weight: zod_1.z.number().min(0).max(100), direction: zod_1.z.enum(['higher', 'lower']), minimumSamples: zod_1.z.number().int().min(1).max(10000), methodologies: zod_1.z.array(zod_1.z.enum(['agile', 'scrum', 'waterfall', 'kanban', 'hybrid', 'custom'])).default([]), role: zod_1.z.string().max(60).optional(), stageId: zod_1.z.uuid().optional(), excludedTaskIds: zod_1.z.array(zod_1.z.uuid()).max(1000).default([]), exclusionReason: zod_1.z.string().max(2000).default('') }).strict().refine(d => !d.excludedTaskIds.length || !!d.exclusionReason.trim(), 'Explain approved exclusions');
+exports.definitionSchema = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(150), description: zod_1.z.string().max(2000).default(''), metric: zod_1.z.enum(['on_time', 'completion', 'lead_hours', 'cycle_hours', 'rework_rate', 'estimation_accuracy', 'throughput']), target: zod_1.z.number().nonnegative().max(1000000), weight: zod_1.z.number().min(0).max(100), direction: zod_1.z.enum(['higher', 'lower']), minimumSamples: zod_1.z.number().int().min(1).max(10000), methodologies: zod_1.z.array(zod_1.z.enum(['agile', 'scrum', 'waterfall', 'kanban', 'hybrid', 'custom'])).default([]), role: zod_1.z.string().max(60).optional(), stageId: zod_1.z.uuid().optional(), excludedTaskIds: zod_1.z.array(zod_1.z.uuid()).max(1000).default([]), exclusionReason: zod_1.z.string().max(2000).default('') }).strict().refine(d => d.direction === 'lower' || d.target > 0, 'Higher-is-better targets must be positive').refine(d => !d.excludedTaskIds.length || !!d.exclusionReason.trim(), 'Explain approved exclusions');
 const configSchema = zod_1.z.object({ version: zod_1.z.number().int().nonnegative(), definitions: zod_1.z.array(exports.definitionSchema).min(1).max(50) }).strict().refine(d => d.definitions.some(x => x.weight > 0) && new Set(d.definitions.map(x => x.name)).size === d.definitions.length, 'Use unique names and at least one positive weight');
 function normalizeScore(actual, target, direction) {
     return Math.max(0, Math.min(100, direction === 'higher' ? actual / target * 100 : actual === 0 ? 100 : target / actual * 100));
@@ -128,6 +129,9 @@ async function evaluateKpis(actor, org, id, input) {
 async function kpiHistory(actor, org, id) {
     const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
     const rows = await data_source_1.AppDataSource.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND ($2 OR subject_id=$3) ORDER BY created_at DESC LIMIT 100', [id, access.can("kpi"), actor]);
+    const corrections = rows.length ? await data_source_1.AppDataSource.query('SELECT * FROM project_kpi_corrections WHERE evaluation_id=ANY($1::uuid[]) ORDER BY created_at', [rows.map((r) => r.id)]) : [];
+    for (const row of rows)
+        row.corrections = corrections.filter((c) => c.evaluation_id === row.id);
     // Evidence may contain restricted stage records; own scores expose only the calculation, not task IDs.
     if (!access.can("kpi"))
         for (const row of rows)
@@ -142,4 +146,16 @@ async function correction(actor, org, id, input) {
         throw new errorHandler_1.ApiError('Evaluation not found', 404);
     const [saved] = await data_source_1.AppDataSource.query('INSERT INTO project_kpi_corrections(evaluation_id,actor,message) VALUES($1,$2,$3) RETURNING *', [data.evaluationId, actor, data.message]);
     return saved;
+}
+async function resolveCorrection(actor, org, id, input) {
+    const data = zod_1.z.object({ correctionId: zod_1.z.uuid(), response: zod_1.z.string().trim().min(1).max(4000) }).strict().parse(input);
+    return data_source_1.AppDataSource.transaction(async (m) => {
+        const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org, m);
+        if (!access.can('kpi'))
+            throw new errorHandler_1.ApiError('KPI management permission required', 403);
+        const [rows] = await m.query('UPDATE project_kpi_corrections c SET response=$1,resolved_by=$2,resolved_at=now() FROM project_kpi_evaluations e WHERE c.id=$3 AND c.evaluation_id=e.id AND e.project_id=$4 AND c.resolved_at IS NULL RETURNING c.*', [data.response, actor, data.correctionId, id]);
+        if (!rows.length)
+            throw new errorHandler_1.ApiError('Open correction not found', 404);
+        return rows[0];
+    });
 }

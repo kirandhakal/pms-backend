@@ -49,6 +49,7 @@ export class MeetingService {
     async createMeeting(data: {
         organizationId?: string;
         projectId?: string;
+        taskId?:string;stageId?:string;workgroupId?:string;
         channelId?: string;
         title: string;
         topic?: string;
@@ -71,7 +72,7 @@ export class MeetingService {
 
         const meeting = this.meetingRepo.create({
             organizationId: isPersonal ? undefined : data.organizationId,
-            projectId: data.projectId,
+            projectId: data.projectId,taskId:data.taskId,stageId:data.stageId,workgroupId:data.workgroupId,
             channelId: data.channelId,
             title: data.title,
             topic,
@@ -192,14 +193,6 @@ export class MeetingService {
         return qb.getMany();
     }
 
-    async getMeetingsByOrganization(organizationId: string, projectId?: string): Promise<Meeting[]> {
-        return this.listMeetings({
-            organizationId,
-            projectId,
-            userId: "", // unused when org set
-        });
-    }
-
     async updateMeeting(
         id: string,
         data: Partial<{
@@ -210,6 +203,7 @@ export class MeetingService {
             durationMins: number;
             channelId: string;
             projectId: string;
+            taskId:string;stageId:string;workgroupId:string;
             visibility: MeetingVisibility;
             allowGuestJoin: boolean;
         }>
@@ -224,6 +218,7 @@ export class MeetingService {
         if (data.durationMins !== undefined) meeting.durationMins = data.durationMins;
         if (data.channelId !== undefined) meeting.channelId = data.channelId;
         if (data.projectId !== undefined) meeting.projectId = data.projectId;
+        for(const key of ["taskId","stageId","workgroupId"] as const)if(data[key]!==undefined)meeting[key]=data[key];
         if (data.visibility !== undefined) {
             meeting.visibility = data.visibility;
             if (data.visibility === MeetingVisibility.PRIVATE) {

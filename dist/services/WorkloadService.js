@@ -7,6 +7,9 @@ exports.capacityException = capacityException;
 exports.saveThresholds = saveThresholds;
 exports.workloadReport = workloadReport;
 exports.removeCapacityException = removeCapacityException;
+exports.saveProjectCapacity = saveProjectCapacity;
+const ProjectWorkflow_1 = require("./ProjectWorkflow");
+const ProjectMember_1 = require("../entities/ProjectMember");
 const zod_1 = require("zod");
 const data_source_1 = require("../config/data-source");
 const ProjectAccess_1 = require("./ProjectAccess");
@@ -81,14 +84,21 @@ async function workloadReport(actor, org, id, input) {
     for (const l of logs)
         if (l.taskId)
             actuals.set(l.taskId, (actuals.get(l.taskId) || 0) + Number(l.hours));
+    const allocations = await data_source_1.AppDataSource.query('SELECT *,starts::text,ends::text FROM project_member_capacity WHERE project_id=$1 AND starts<=$3 AND ends>=$2', [id, range.from, range.to]);
     const rows = members.map((member) => {
         const assigned = allTasks.filter(t => t.assigneeId === member.id);
         const calculated = assigned.map(t => ({ task: t, ...scheduledEffort(t, actuals.get(t.id) || 0, range.from, range.to, member.days) }));
         const available = periodCapacity(range.from, range.to, Number(member.hours), member.days, exceptions.filter((e) => !e.user_id || e.user_id === member.id));
+        let projectCapacity = 0;
+        for (let day = new Date(range.from + 'T00:00:00Z'); day <= new Date(range.to + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + 1)) {
+            const date = day.toISOString().slice(0, 10), allocation = allocations.find((a) => a.user_id === member.id && a.starts <= date && a.ends >= date);
+            projectCapacity += periodCapacity(date, date, Number(member.hours), member.days, exceptions.filter((e) => !e.user_id || e.user_id === member.id)) * Number(allocation?.percentage ?? 100) / 100;
+        }
+        const projectHours = calculated.filter(t => tasks.some(p => p.id === t.task.id)).reduce((n, t) => n + t.hours, 0);
         const effort = calculated.reduce((n, t) => n + t.hours, 0), utilization = available ? effort / available * 100 : null;
-        return { id: member.id, name: member.name, availableHours: available, assignedHours: effort, projectHours: calculated.filter(t => tasks.some(p => p.id === t.task.id)).reduce((n, t) => n + t.hours, 0), utilization, overallocatedHours: Math.max(0, effort - available), status: utilization === null ? 'Unavailable' : utilization < thresholds.under ? 'Underallocated' : utilization <= thresholds.near ? 'Balanced' : utilization <= thresholds.over ? 'Near capacity' : 'Overallocated', unscheduledHours: calculated.reduce((n, t) => n + t.unscheduled, 0), unknownEstimates: calculated.filter(t => t.unknown).length, blockedHours: calculated.filter(t => t.task.metadata?.blocked).reduce((n, t) => n + t.hours, 0) };
+        return { id: member.id, name: member.name, availableHours: available, assignedHours: effort, projectHours, projectCapacity, projectUtilization: projectCapacity ? projectHours / projectCapacity * 100 : null, utilization, overallocatedHours: Math.max(0, effort - available), status: utilization === null ? 'Unavailable' : utilization < thresholds.under ? 'Underallocated' : utilization <= thresholds.near ? 'Balanced' : utilization <= thresholds.over ? 'Near capacity' : 'Overallocated', unscheduledHours: calculated.reduce((n, t) => n + t.unscheduled, 0), unknownEstimates: calculated.filter(t => t.unknown).length, blockedHours: calculated.filter(t => t.task.metadata?.blocked).reduce((n, t) => n + t.hours, 0) };
     });
-    return { range, thresholds, members: rows, unassigned: tasks.filter(t => !t.assigneeId && t.status !== Task_1.TaskStatus.DONE), tasks, exceptions: exceptions.filter((e) => access.admin || e.user_id === actor || !e.user_id), scope: 'Includes this project and other projects you manage in this organization. Inaccessible project allocations are excluded.' };
+    return { range, thresholds, allocations, members: rows, unassigned: tasks.filter(t => !t.assigneeId && t.status !== Task_1.TaskStatus.DONE), tasks, exceptions: exceptions.filter((e) => access.admin || e.user_id === actor || !e.user_id), scope: 'Includes this project and other projects you manage in this organization. Inaccessible project allocations are excluded.' };
 }
 async function removeCapacityException(actor, org, id) {
     return data_source_1.AppDataSource.transaction(async (m) => {
@@ -99,5 +109,22 @@ async function removeCapacityException(actor, org, id) {
             throw new errorHandler_1.ApiError('Reservation not found', 404);
         await m.query('INSERT INTO capacity_audit(organization_id,user_id,actor,settings) VALUES($1,$2,$3,$4)', [org, rows[0].user_id || actor, actor, { removed: rows[0] }]);
         return { removed: id };
+    });
+}
+async function saveProjectCapacity(actor, org, id, input) {
+    const data = zod_1.z.object({ userId: zod_1.z.uuid(), from: zod_1.z.iso.date(), to: zod_1.z.iso.date(), percentage: zod_1.z.number().min(0).max(100) }).strict().refine(r => r.from <= r.to).parse(input);
+    return data_source_1.AppDataSource.transaction(async (m) => {
+        await (0, ProjectWorkflow_1.lockProject)(m, id, org);
+        const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org, m);
+        if (!access.can('capacity'))
+            throw new errorHandler_1.ApiError('Project capacity permission required', 403);
+        if (!await m.findOneBy(ProjectMember_1.ProjectMember, { projectId: id, userId: data.userId }))
+            throw new errorHandler_1.ApiError('Project member not found', 404);
+        const overlap = await m.query('SELECT 1 FROM project_member_capacity WHERE project_id=$1 AND user_id=$2 AND starts<=$4 AND ends>=$3', [id, data.userId, data.from, data.to]);
+        if (overlap.length)
+            throw new errorHandler_1.ApiError('An allocation already covers this period; choose a non-overlapping period', 409);
+        await m.query('INSERT INTO project_member_capacity(project_id,user_id,starts,ends,percentage,actor) VALUES($1,$2,$3,$4,$5,$6)', [id, data.userId, data.from, data.to, data.percentage, actor]);
+        await m.query('INSERT INTO capacity_audit(organization_id,user_id,actor,settings) VALUES($1,$2,$3,$4)', [org, data.userId, actor, { projectId: id, ...data }]);
+        return data;
     });
 }

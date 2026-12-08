@@ -14,6 +14,7 @@ const createMeetingSchema = z.object({
     organizationId: z.string().uuid().optional(),
     isPersonal: z.boolean().optional(),
     projectId: z.string().uuid().optional(),
+    taskId:z.uuid().optional(),stageId:z.uuid().optional(),workgroupId:z.uuid().optional(),
     channelId: z.string().uuid().optional(),
     title: z.string().min(1).max(255),
     topic: z.string().max(100).optional(),
@@ -33,6 +34,7 @@ const updateMeetingSchema = z.object({
     durationMins: z.number().int().positive().optional(),
     channelId: z.string().uuid().optional(),
     projectId: z.string().uuid().optional(),
+    taskId:z.uuid().optional(),stageId:z.uuid().optional(),workgroupId:z.uuid().optional(),
     visibility: z.enum(["PRIVATE", "PUBLIC"]).optional(),
     allowGuestJoin: z.boolean().optional(),
 });
@@ -64,6 +66,7 @@ const generateMomSchema = z.object({
     postToChannel: z.boolean().optional(),
     convertActionItemsToTasks: z.boolean().optional(),
     projectId: z.string().uuid().optional(),
+    taskId:z.uuid().optional(),stageId:z.uuid().optional(),workgroupId:z.uuid().optional(),
 });
 
 const markAttendanceSchema = z.object({

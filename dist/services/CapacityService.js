@@ -19,9 +19,14 @@ async function saveCapacity(actor, org, input) {
     });
 }
 function availableHours(from, to, hours, days) {
-    let total = 0;
-    for (let date = new Date(from + 'T00:00:00Z'); date <= new Date(to + 'T00:00:00Z'); date.setUTCDate(date.getUTCDate() + 1))
-        if (days.includes(date.getUTCDay()))
+    const start = new Date(from + 'T00:00:00Z'), end = new Date(to + 'T00:00:00Z');
+    const length = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+    if (!Number.isFinite(length) || length <= 0)
+        return 0;
+    const workdays = new Set(days);
+    let total = Math.floor(length / 7) * workdays.size * hours;
+    for (let offset = 0; offset < length % 7; offset++)
+        if (workdays.has((start.getUTCDay() + offset) % 7))
             total += hours;
     return total;
 }

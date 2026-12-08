@@ -14,6 +14,7 @@ const createMeetingSchema = zod_1.z.object({
     organizationId: zod_1.z.string().uuid().optional(),
     isPersonal: zod_1.z.boolean().optional(),
     projectId: zod_1.z.string().uuid().optional(),
+    taskId: zod_1.z.uuid().optional(), stageId: zod_1.z.uuid().optional(), workgroupId: zod_1.z.uuid().optional(),
     channelId: zod_1.z.string().uuid().optional(),
     title: zod_1.z.string().min(1).max(255),
     topic: zod_1.z.string().max(100).optional(),
@@ -32,6 +33,7 @@ const updateMeetingSchema = zod_1.z.object({
     durationMins: zod_1.z.number().int().positive().optional(),
     channelId: zod_1.z.string().uuid().optional(),
     projectId: zod_1.z.string().uuid().optional(),
+    taskId: zod_1.z.uuid().optional(), stageId: zod_1.z.uuid().optional(), workgroupId: zod_1.z.uuid().optional(),
     visibility: zod_1.z.enum(["PRIVATE", "PUBLIC"]).optional(),
     allowGuestJoin: zod_1.z.boolean().optional(),
 });
@@ -57,6 +59,7 @@ const generateMomSchema = zod_1.z.object({
     postToChannel: zod_1.z.boolean().optional(),
     convertActionItemsToTasks: zod_1.z.boolean().optional(),
     projectId: zod_1.z.string().uuid().optional(),
+    taskId: zod_1.z.uuid().optional(), stageId: zod_1.z.uuid().optional(), workgroupId: zod_1.z.uuid().optional(),
 });
 const markAttendanceSchema = zod_1.z.object({
     userId: zod_1.z.string().uuid(),

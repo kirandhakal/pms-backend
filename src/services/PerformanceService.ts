@@ -9,7 +9,7 @@ import {Worklog} from '../entities/Worklog';
 import {ApiError} from '../middlewares/errorHandler';
 import {lockProject} from './ProjectWorkflow';
 
-export const definitionSchema=z.object({name:z.string().trim().min(1).max(150),description:z.string().max(2000).default(''),metric:z.enum(['on_time','completion','lead_hours','cycle_hours','rework_rate','estimation_accuracy','throughput']),target:z.number().positive().max(1000000),weight:z.number().min(0).max(100),direction:z.enum(['higher','lower']),minimumSamples:z.number().int().min(1).max(10000),methodologies:z.array(z.enum(['agile','scrum','waterfall','kanban','hybrid','custom'])).default([]),role:z.string().max(60).optional(),stageId:z.uuid().optional(),excludedTaskIds:z.array(z.uuid()).max(1000).default([]),exclusionReason:z.string().max(2000).default('')}).strict().refine(d=>!d.excludedTaskIds.length||!!d.exclusionReason.trim(),'Explain approved exclusions');
+export const definitionSchema=z.object({name:z.string().trim().min(1).max(150),description:z.string().max(2000).default(''),metric:z.enum(['on_time','completion','lead_hours','cycle_hours','rework_rate','estimation_accuracy','throughput']),target:z.number().nonnegative().max(1000000),weight:z.number().min(0).max(100),direction:z.enum(['higher','lower']),minimumSamples:z.number().int().min(1).max(10000),methodologies:z.array(z.enum(['agile','scrum','waterfall','kanban','hybrid','custom'])).default([]),role:z.string().max(60).optional(),stageId:z.uuid().optional(),excludedTaskIds:z.array(z.uuid()).max(1000).default([]),exclusionReason:z.string().max(2000).default('')}).strict().refine(d=>d.direction==='lower'||d.target>0,'Higher-is-better targets must be positive').refine(d=>!d.excludedTaskIds.length||!!d.exclusionReason.trim(),'Explain approved exclusions');
 const configSchema=z.object({version:z.number().int().nonnegative(),definitions:z.array(definitionSchema).min(1).max(50)}).strict().refine(d=>d.definitions.some(x=>x.weight>0)&&new Set(d.definitions.map(x=>x.name)).size===d.definitions.length,'Use unique names and at least one positive weight');
 type Definition=z.infer<typeof definitionSchema>;
 export function normalizeScore(actual:number,target:number,direction:'higher'|'lower'){
@@ -88,6 +88,8 @@ export async function evaluateKpis(actor:string,org:string,id:string,input:unkno
 export async function kpiHistory(actor:string,org:string,id:string){
  const access=await projectAccess(actor,id,org);
  const rows=await db.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND ($2 OR subject_id=$3) ORDER BY created_at DESC LIMIT 100',[id,access.can("kpi"),actor]);
+ const corrections=rows.length?await db.query('SELECT * FROM project_kpi_corrections WHERE evaluation_id=ANY($1::uuid[]) ORDER BY created_at',[rows.map((r:{id:string})=>r.id)]):[];
+ for(const row of rows)row.corrections=corrections.filter((c:{evaluation_id:string})=>c.evaluation_id===row.id);
  // Evidence may contain restricted stage records; own scores expose only the calculation, not task IDs.
  if(!access.can("kpi"))for(const row of rows)row.result.metrics=row.result.metrics.map(({evidence,excludedTaskIds,...metric}:Record<string,unknown>)=>metric);
  return rows;
@@ -98,4 +100,12 @@ export async function correction(actor:string,org:string,id:string,input:unknown
  const [evaluation]=await db.query('SELECT id FROM project_kpi_evaluations WHERE id=$1 AND project_id=$2 AND ($3 OR subject_id=$4)',[data.evaluationId,id,access.can("kpi"),actor]);
  if(!evaluation)throw new ApiError('Evaluation not found',404);
  const [saved]=await db.query('INSERT INTO project_kpi_corrections(evaluation_id,actor,message) VALUES($1,$2,$3) RETURNING *',[data.evaluationId,actor,data.message]);return saved;
+}
+export async function resolveCorrection(actor:string,org:string,id:string,input:unknown){
+ const data=z.object({correctionId:z.uuid(),response:z.string().trim().min(1).max(4000)}).strict().parse(input);
+ return db.transaction(async m=>{
+  const access=await projectAccess(actor,id,org,m);if(!access.can('kpi'))throw new ApiError('KPI management permission required',403);
+  const [rows]=await m.query('UPDATE project_kpi_corrections c SET response=$1,resolved_by=$2,resolved_at=now() FROM project_kpi_evaluations e WHERE c.id=$3 AND c.evaluation_id=e.id AND e.project_id=$4 AND c.resolved_at IS NULL RETURNING c.*',[data.response,actor,data.correctionId,id]);
+  if(!rows.length)throw new ApiError('Open correction not found',404);return rows[0];
+ });
 }
