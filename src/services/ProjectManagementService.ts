@@ -1,7 +1,7 @@
 import { workloadSchema } from "./WorkloadService";
 import { checkDependencies, defaultTaskStatuses, lockProject, workflowVersion } from "./ProjectWorkflow";
 import { planSchema, savePlan } from "./ProjectPlanning";
-import { Brackets, In, IsNull } from 'typeorm';
+import { Brackets, In, IsNull, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import { AppDataSource as db } from '../config/data-source';
 import { WorkflowStageMember } from "../entities/WorkflowStageMember";
@@ -120,8 +120,8 @@ export async function updateMember(userId:string,orgId:string,id:string,input:un
   return m.save(ProjectMember,m.create(ProjectMember,{...existing,projectId:id,...data}));
  });
 }
-export async function saveTask(userId:string,orgId:string,id:string,taskId:string|undefined,input:unknown) {
- return db.transaction(async m=>{
+export async function saveTask(userId:string,orgId:string,id:string,taskId:string|undefined,input:unknown,manager?:EntityManager) {
+ const save=async(m:EntityManager)=>{
  await lockProject(m,id,orgId);
  const a=await projectAccess(userId,id,orgId,m);
  const data=z.object({name:z.string().trim().min(1).max(250).optional(),description:z.string().max(20000).optional(),assigneeId:z.uuid().nullable().optional(),dueDate:day.nullable().optional(),startDate:day.nullable().optional(),workload:workloadSchema.optional(),priority:z.nativeEnum(TaskPriority).optional(),stageId:z.uuid().optional(),fromStageId:z.uuid().optional(),status:z.string().trim().min(1).max(60).optional(),blocked:z.boolean().optional(),isArchived:z.boolean().optional()}).strict().parse(input);
@@ -192,7 +192,8 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
   if(data.dueDate!==undefined) await m.query('UPDATE tasks SET "dueDate"=$1 WHERE id=$2',[data.dueDate?`${data.dueDate}T23:59:59.999Z`:null,saved.id]);
   await m.save(TaskActivity,m.create(TaskActivity,{taskId:saved.id,userId,type:existing?data.assigneeId!==undefined?TaskActivityType.ASSIGNED:TaskActivityType.UPDATED:TaskActivityType.CREATED,description:existing?'Task updated from project workspace':'Task created in project workspace'}));
   return m.findOneBy(Task,{id:saved.id});
- });
+ };
+ return manager?save(manager):db.transaction(save);
 }
 export async function resourceList(userId:string,orgId:string,id:string) {
  const a=await projectAccess(userId,id,orgId);

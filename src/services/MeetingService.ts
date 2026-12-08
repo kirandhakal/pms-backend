@@ -1,3 +1,5 @@
+import { projectAccess } from "./ProjectAccess";
+import { saveTask } from "./ProjectManagementService";
 import crypto from "crypto";
 import { AppDataSource } from "../config/data-source";
 import { Meeting, MeetingStatus, MeetingVisibility } from "../entities/Meeting";
@@ -604,28 +606,23 @@ export class MeetingService {
         projectId: string,
         createdById: string
     ): Promise<{ actionItem: MomActionItem; task: Task }> {
-        const item = await this.actionItemRepo.findOne({
-            where: { id: actionItemId },
-            relations: ["mom", "mom.meeting"],
+        return AppDataSource.transaction(async manager=>{
+            const item=await manager.getRepository(MomActionItem).findOne({where:{id:actionItemId},lock:{mode:'pessimistic_write'}});
+            if(!item)throw new ApiError('Action item not found',404);
+            const mom=await manager.findOneBy(MinutesOfMeeting,{id:item.momId});
+            const meeting=mom&&await manager.findOne(Meeting,{where:{id:mom.meetingId},relations:['participants']});
+            const access=await projectAccess(createdById,projectId,undefined,manager);
+            if(!access.manage||!meeting||meeting.organizationId!==access.project.teamId||meeting.projectId&&meeting.projectId!==projectId)throw new ApiError('Project meeting access denied',403);
+            if(meeting.visibility!==MeetingVisibility.PUBLIC&&meeting.createdById!==createdById&&!meeting.participants.some(p=>p.userId===createdById))throw new ApiError('Meeting access denied',403);
+            if(item.convertedTaskId){
+                const task=await manager.findOneBy(Task,{id:item.convertedTaskId,projectId});
+                if(!task)throw new ApiError('Action item was converted to another project',409);
+                return {actionItem:item,task};
+            }
+            const task=await saveTask(createdById,access.project.teamId,projectId,undefined,{name:item.description.slice(0,250),description:`[From MOM] ${item.description}`,assigneeId:item.assigneeId,dueDate:item.dueDate},manager);
+            item.convertedTaskId=task!.id;
+            return {actionItem:await manager.save(item),task:task!};
         });
-        if (!item) throw new ApiError("Action item not found", 404);
-        if (item.convertedTaskId) {
-            throw new ApiError("Action item has already been converted to a task", 409);
-        }
-
-        const task = this.taskRepo.create({
-            name: item.description.slice(0, 255),
-            description: `[From MOM] ${item.description}`,
-            status: TaskStatus.TODO,
-            projectId,
-            assigneeId: item.assigneeId ?? undefined,
-            createdById,
-            dueDate: item.dueDate ? new Date(item.dueDate) : undefined,
-        });
-        const savedTask = await this.taskRepo.save(task);
-        item.convertedTaskId = savedTask.id;
-        const updatedItem = await this.actionItemRepo.save(item);
-        return { actionItem: updatedItem, task: savedTask };
     }
 }
 

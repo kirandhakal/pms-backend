@@ -41,6 +41,22 @@ __decorate([
     __metadata("design:type", Project_1.Project)
 ], ProjectDocument.prototype, "project", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", Object)
+], ProjectDocument.prototype, "stageId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", Object)
+], ProjectDocument.prototype, "taskId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", Object)
+], ProjectDocument.prototype, "meetingId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'uuid', nullable: true }),
+    __metadata("design:type", Object)
+], ProjectDocument.prototype, "previousVersionId", void 0);
+__decorate([
     (0, typeorm_1.Column)(),
     __metadata("design:type", String)
 ], ProjectDocument.prototype, "name", void 0);

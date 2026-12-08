@@ -36,6 +36,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const ProjectGrantService_1 = require("../services/ProjectGrantService");
+const ProjectCalendarService_1 = require("../services/ProjectCalendarService");
+const ReportArchiveService_1 = require("../services/ReportArchiveService");
 const PerformanceService_1 = require("../services/PerformanceService");
 const WorkloadService_1 = require("../services/WorkloadService");
 const CapacityService_1 = require("../services/CapacityService");
@@ -107,6 +110,9 @@ router.put('/:id/kpis/config', wrap(async (req, res) => res.json(await (0, Perfo
 router.post('/:id/kpis/evaluate', wrap(async (req, res) => res.json(await (0, PerformanceService_1.evaluateKpis)(req.user.id, org(req), id(req), req.body))));
 router.get('/:id/kpis/history', wrap(async (req, res) => res.json(await (0, PerformanceService_1.kpiHistory)(req.user.id, org(req), id(req)))));
 router.post('/:id/kpis/corrections', wrap(async (req, res) => res.json(await (0, PerformanceService_1.correction)(req.user.id, org(req), id(req), req.body))));
+router.get('/:id/calendar', wrap(async (req, res) => res.json(await (0, ProjectCalendarService_1.projectCalendar)(req.user.id, org(req), id(req)))));
+router.get('/:id/permissions', wrap(async (req, res) => res.json(await (0, ProjectGrantService_1.permissionGrants)(req.user.id, org(req), id(req)))));
+router.put('/:id/permissions', wrap(async (req, res) => res.json(await (0, ProjectGrantService_1.permissionGrants)(req.user.id, org(req), id(req), req.body))));
 router.get('/:id/flow', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.flowReport)(req.user.id, org(req), id(req)))));
 router.get('/:id/iterations', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.iterations)(req.user.id, org(req), id(req)))));
 router.post('/:id/iterations', wrap(async (req, res) => { await (0, ProjectPlanning_1.updateIteration)(req.user.id, org(req), id(req), req.body); res.json({ message: "Saved" }); }));
@@ -140,6 +146,16 @@ router.post('/:id/documents/:documentId/link', wrap(async (req, res) => { await 
 router.get('/:id/resources', wrap(async (req, res) => res.json(await pm.resourceList(req.user.id, org(req), id(req)))));
 router.post('/:id/allocations', wrap(async (req, res) => res.status(201).json(await pm.allocateResource(req.user.id, org(req), id(req), req.body))));
 router.delete('/:id/allocations/:allocationId', wrap(async (req, res) => { await pm.releaseResource(req.user.id, org(req), id(req), zod_1.z.uuid().parse(req.params.allocationId)); res.json({ message: 'Resource released' }); }));
+router.post('/:id/reports/archives', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.archiveReport)(req.user.id, org(req), id(req), req.body))));
+router.get('/:id/reports/archives', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportArchives)(req.user.id, org(req), id(req)))));
+router.get('/:id/reports/archives/:archiveId', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportArchives)(req.user.id, org(req), id(req), zod_1.z.uuid().parse(req.params.archiveId)))));
+router.get('/:id/reports/schedule', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportSchedule)(req.user.id, org(req), id(req)))));
+router.put('/:id/reports/schedule', wrap(async (req, res) => res.json(await (0, ReportArchiveService_1.reportSchedule)(req.user.id, org(req), id(req), req.body))));
+router.get('/:id/reports/csv', wrap(async (req, res) => {
+    const r = await pm.report(req.user.id, org(req), id(req), req.query);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="project-report.csv"', 'Cache-Control': 'private, no-store' });
+    res.send([['Task', 'Status', 'Due date'], ...r.tasks.map(t => [t.name, t.status, t.dueDate])].map(row => row.map(ReportArchiveService_1.csvCell).join(',')).join('\r\n'));
+}));
 router.get('/:id/reports', wrap(async (req, res) => res.json(await pm.report(req.user.id, org(req), id(req), req.query))));
 router.get('/:id/reports/export', wrap(async (req, res) => {
     const data = await pm.report(req.user.id, org(req), id(req), req.query);

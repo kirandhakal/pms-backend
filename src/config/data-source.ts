@@ -1,3 +1,4 @@
+import { ProjectGrants1797700000000 } from "../migrations/1797700000000-ProjectGrants";
 import { DocumentLinks1797600000000 } from "../migrations/1797600000000-DocumentLinks";
 import { ReportArchives1797500000000 } from "../migrations/1797500000000-ReportArchives";
 import { Performance1797400000000 } from "../migrations/1797400000000-Performance";
@@ -122,5 +123,5 @@ export const AppDataSource = new DataSource({
         MinutesOfMeeting,
         MomActionItem,
     ],
-    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000, DynamicWorkflows1797100000000, Capacity1797200000000, Workload1797300000000, Performance1797400000000, ReportArchives1797500000000, DocumentLinks1797600000000], subscribers: [],
+    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000, DynamicWorkflows1797100000000, Capacity1797200000000, Workload1797300000000, Performance1797400000000, ReportArchives1797500000000, DocumentLinks1797600000000, ProjectGrants1797700000000], subscribers: [],
 });

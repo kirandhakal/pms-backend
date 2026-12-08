@@ -1,3 +1,4 @@
+import {meetingAccess} from "../middlewares/meetingAccess";
 import { Router } from "express";
 import { authenticate } from "../middlewares/auth";
 import { auditLog } from "../middlewares/auditLogger";
@@ -79,6 +80,8 @@ router.use(authenticate);
 
 router.get("/invites/:token/preview", ctrl.getInvitePreview);
 router.post("/join", validateBody(joinInviteSchema), ctrl.joinViaInvite);
+
+router.use(meetingAccess);
 
 router.post(
     "/",

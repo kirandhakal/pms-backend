@@ -44,7 +44,9 @@ async function projectAccess(userId, projectId, organizationId, m = data_source_
     if (project.visibility === "management" && !org.admin && role !== "PROJECT_MANAGER" && role !== "TEAM_LEAD")
         throw new errorHandler_1.ApiError("Project access denied", 403);
     const manageMembers = org.admin || role === 'PROJECT_MANAGER';
-    return { ...org, project, role, manageMembers, manage: manageMembers || role === 'TEAM_LEAD' };
+    const grants = await m.query('SELECT permission FROM project_permission_grants WHERE project_id=$1 AND user_id=$2', [projectId, userId]);
+    const can = (permission) => manageMembers || grants.some((g) => g.permission === permission);
+    return { ...org, project, role, manageMembers, can, manage: manageMembers || role === 'TEAM_LEAD' };
 }
 async function visibleStages(access, userId, m = data_source_1.AppDataSource.manager) {
     if (!access.project.workflowId)

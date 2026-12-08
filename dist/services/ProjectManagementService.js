@@ -151,8 +151,8 @@ async function updateMember(userId, orgId, id, input) {
         return m.save(ProjectMember_1.ProjectMember, m.create(ProjectMember_1.ProjectMember, { ...existing, projectId: id, ...data }));
     });
 }
-async function saveTask(userId, orgId, id, taskId, input) {
-    return data_source_1.AppDataSource.transaction(async (m) => {
+async function saveTask(userId, orgId, id, taskId, input, manager) {
+    const save = async (m) => {
         await (0, ProjectWorkflow_1.lockProject)(m, id, orgId);
         const a = await (0, ProjectAccess_1.projectAccess)(userId, id, orgId, m);
         const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(250).optional(), description: zod_1.z.string().max(20000).optional(), assigneeId: zod_1.z.uuid().nullable().optional(), dueDate: exports.day.nullable().optional(), startDate: exports.day.nullable().optional(), workload: WorkloadService_1.workloadSchema.optional(), priority: zod_1.z.nativeEnum(Task_1.TaskPriority).optional(), stageId: zod_1.z.uuid().optional(), fromStageId: zod_1.z.uuid().optional(), status: zod_1.z.string().trim().min(1).max(60).optional(), blocked: zod_1.z.boolean().optional(), isArchived: zod_1.z.boolean().optional() }).strict().parse(input);
@@ -253,7 +253,8 @@ async function saveTask(userId, orgId, id, taskId, input) {
             await m.query('UPDATE tasks SET "dueDate"=$1 WHERE id=$2', [data.dueDate ? `${data.dueDate}T23:59:59.999Z` : null, saved.id]);
         await m.save(TaskActivity_1.TaskActivity, m.create(TaskActivity_1.TaskActivity, { taskId: saved.id, userId, type: existing ? data.assigneeId !== undefined ? TaskActivity_1.TaskActivityType.ASSIGNED : TaskActivity_1.TaskActivityType.UPDATED : TaskActivity_1.TaskActivityType.CREATED, description: existing ? 'Task updated from project workspace' : 'Task created in project workspace' }));
         return m.findOneBy(Task_1.Task, { id: saved.id });
-    });
+    };
+    return manager ? save(manager) : data_source_1.AppDataSource.transaction(save);
 }
 async function resourceList(userId, orgId, id) {
     const a = await (0, ProjectAccess_1.projectAccess)(userId, id, orgId);

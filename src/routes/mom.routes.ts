@@ -1,3 +1,4 @@
+import {meetingAccess} from "../middlewares/meetingAccess";
 import { Router } from "express";
 import { authenticate } from "../middlewares/auth";
 import { MeetingController } from "../controllers/MeetingController";
@@ -32,6 +33,7 @@ const convertToTaskSchema = z.object({
 });
 
 router.use(authenticate);
+router.use(meetingAccess);
 
 // Action-item routes first (more specific than /:momId)
 router.patch(

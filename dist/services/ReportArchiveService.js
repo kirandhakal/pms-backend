@@ -1,0 +1,66 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.archiveReport = archiveReport;
+exports.reportArchives = reportArchives;
+exports.reportSchedule = reportSchedule;
+exports.runReportSchedules = runReportSchedules;
+exports.csvCell = csvCell;
+const zod_1 = require("zod");
+const data_source_1 = require("../config/data-source");
+const ProjectAccess_1 = require("./ProjectAccess");
+const ProjectManagementService_1 = require("./ProjectManagementService");
+const WorkloadService_1 = require("./WorkloadService");
+const errorHandler_1 = require("../middlewares/errorHandler");
+const ProjectWorkflow_1 = require("./ProjectWorkflow");
+async function archiveReport(actor, org, id, input, key) {
+    const range = WorkloadService_1.periodSchema.parse(input), access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
+    if (!access.manageMembers)
+        throw new errorHandler_1.ApiError('Project manager required', 403);
+    const progress = await (0, ProjectManagementService_1.report)(actor, org, id, range);
+    const workload = await (0, WorkloadService_1.workloadReport)(actor, org, id, range);
+    const [plan] = await data_source_1.AppDataSource.query('SELECT methodology,config FROM project_plans WHERE project_id=$1', [id]);
+    const [kpi] = await data_source_1.AppDataSource.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND subject_id IS NULL AND starts=$2 AND ends=$3 ORDER BY created_at DESC LIMIT 1', [id, range.from, range.to]);
+    const version = await (0, ProjectWorkflow_1.workflowVersion)(data_source_1.AppDataSource.manager, id);
+    const content = { progress, workload, methodology: plan?.methodology ?? 'custom', plan: plan?.config ?? null, kpi: kpi ?? null };
+    const [saved] = await data_source_1.AppDataSource.query(`INSERT INTO project_report_archives(project_id,kind,starts,ends,workflow_version,kpi_version,content,actor,deduplication_key) VALUES($1,'progress',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=excluded.deduplication_key RETURNING *`, [id, range.from, range.to, version, kpi?.config_version ?? 0, content, actor, key ?? null]);
+    return saved;
+}
+async function reportArchives(actor, org, id, archiveId) {
+    const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
+    if (!access.manageMembers)
+        throw new errorHandler_1.ApiError('Historical management report permission required', 403);
+    if (archiveId) {
+        const [row] = await data_source_1.AppDataSource.query('SELECT * FROM project_report_archives WHERE project_id=$1 AND id=$2', [id, archiveId]);
+        if (!row)
+            throw new errorHandler_1.ApiError('Report not found', 404);
+        return row;
+    }
+    return data_source_1.AppDataSource.query('SELECT id,kind,starts,ends,workflow_version,kpi_version,created_at FROM project_report_archives WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100', [id]);
+}
+async function reportSchedule(actor, org, id, input) {
+    const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
+    if (!access.manageMembers)
+        throw new errorHandler_1.ApiError('Project manager required', 403);
+    if (input === undefined) {
+        const [row] = await data_source_1.AppDataSource.query('SELECT * FROM project_report_schedules WHERE project_id=$1', [id]);
+        return row ?? null;
+    }
+    const data = zod_1.z.object({ intervalDays: zod_1.z.number().int().min(1).max(366), nextRun: zod_1.z.iso.date(), enabled: zod_1.z.boolean() }).strict().parse(input);
+    const [row] = await data_source_1.AppDataSource.query('INSERT INTO project_report_schedules(project_id,actor,interval_days,next_run,enabled) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id) DO UPDATE SET actor=$2,interval_days=$3,next_run=$4,enabled=$5,last_error=NULL RETURNING *', [id, actor, data.intervalDays, data.nextRun, data.enabled]);
+    return row;
+}
+async function runReportSchedules() {
+    const rows = await data_source_1.AppDataSource.query('SELECT s.*,s.next_run::text,p."teamId" AS org FROM project_report_schedules s JOIN projects p ON p.id=s.project_id WHERE s.enabled AND s.next_run<=CURRENT_DATE ORDER BY s.next_run LIMIT 20');
+    for (const s of rows) {
+        try {
+            const to = s.next_run, from = new Date(Date.parse(to) - (s.interval_days - 1) * 86400000).toISOString().slice(0, 10);
+            await archiveReport(s.actor, s.org, s.project_id, { from, to }, `schedule:${s.id}:${to}`);
+            await data_source_1.AppDataSource.query("UPDATE project_report_schedules SET next_run=next_run+interval_days,last_error=NULL WHERE id=$1 AND next_run=$2", [s.id, to]);
+        }
+        catch (e) {
+            await data_source_1.AppDataSource.query('UPDATE project_report_schedules SET last_error=$2 WHERE id=$1', [s.id, e instanceof errorHandler_1.ApiError ? e.message : 'Report generation failed; check server logs']);
+        }
+    }
+}
+function csvCell(value) { let text = String(value ?? ''); if (/^[=+@\-\t\r]/.test(text))
+    text = "'" + text; return '"' + text.replace(/"/g, '""') + '"'; }

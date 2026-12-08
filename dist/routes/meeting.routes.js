@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const meetingAccess_1 = require("../middlewares/meetingAccess");
 const express_1 = require("express");
 const auth_1 = require("../middlewares/auth");
 const auditLogger_1 = require("../middlewares/auditLogger");
@@ -68,6 +69,7 @@ const joinInviteSchema = zod_1.z.object({
 router.use(auth_1.authenticate);
 router.get("/invites/:token/preview", ctrl.getInvitePreview);
 router.post("/join", (0, validate_1.validateBody)(joinInviteSchema), ctrl.joinViaInvite);
+router.use(meetingAccess_1.meetingAccess);
 router.post("/", (0, validate_1.validateBody)(createMeetingSchema), (0, auditLogger_1.auditLog)({ action: AuditLog_1.AuditAction.CREATE, resource: "meetings" }), ctrl.create);
 router.get("/", ctrl.list);
 router.get("/:id", ctrl.getById);
