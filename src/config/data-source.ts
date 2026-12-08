@@ -1,3 +1,4 @@
+import { DynamicWorkflows1797100000000 } from "../migrations/1797100000000-DynamicWorkflows";
 import { ProjectPlanning1797000000000 } from "../migrations/1797000000000-ProjectPlanning";
 import { OrganizationOnboarding1796900000000 } from "../migrations/1796900000000-OrganizationOnboarding";
 import { PersonalSubtasks1796800000000 } from "../migrations/1796800000000-PersonalSubtasks";
@@ -116,5 +117,5 @@ export const AppDataSource = new DataSource({
         MinutesOfMeeting,
         MomActionItem,
     ],
-    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000], subscribers: [],
+    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000, DynamicWorkflows1797100000000], subscribers: [],
 });

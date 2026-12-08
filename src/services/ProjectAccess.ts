@@ -40,7 +40,10 @@ export async function visibleStages(access: Awaited<ReturnType<typeof projectAcc
     const stages = await m.find(WorkflowStage, { where: { workflowId: access.project.workflowId, isActive: true }, order: { order: 'ASC' } });
     if (access.manage) return stages;
     const membership = await m.find(WorkflowStageMember, { where: { userId } });
-    return stages.filter(s => (s.visibility === 'PROJECT_WIDE' || membership.some(x => x.stageId === s.id)) && (!s.settings?.category && !s.settings?.visibleToRoles || canViewStage(s, access.role as ProjectRole)));
+    return stages.filter(s => stageVisible(s,access.role,membership.some(x=>x.stageId===s.id)));
+}
+export function stageVisible(s:WorkflowStage, role:string, member:boolean) {
+    return (s.visibility==="PROJECT_WIDE" || member) && (!s.settings?.category && !s.settings?.visibleToRoles || canViewStage(s,role as ProjectRole));
 }
 export async function projectTasks(access: Awaited<ReturnType<typeof projectAccess>>, userId: string, m: EntityManager = db.manager) {
     const stages = await visibleStages(access, userId, m);

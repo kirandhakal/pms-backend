@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AppDataSource = void 0;
+const _1797100000000_DynamicWorkflows_1 = require("../migrations/1797100000000-DynamicWorkflows");
 const _1797000000000_ProjectPlanning_1 = require("../migrations/1797000000000-ProjectPlanning");
 const _1796900000000_OrganizationOnboarding_1 = require("../migrations/1796900000000-OrganizationOnboarding");
 const _1796800000000_PersonalSubtasks_1 = require("../migrations/1796800000000-PersonalSubtasks");
@@ -114,5 +115,5 @@ exports.AppDataSource = new typeorm_1.DataSource({
         MinutesOfMeeting_1.MinutesOfMeeting,
         MomActionItem_1.MomActionItem,
     ],
-    migrations: [_1796391030334_InitialSchema_1.InitialSchema1796391030334, _1796600000000_PasswordRecovery_1.PasswordRecovery1796600000000, _1796700000000_PersonalWorkspace_1.PersonalWorkspace1796700000000, _1796800000000_PersonalSubtasks_1.PersonalSubtasks1796800000000, _1796900000000_OrganizationOnboarding_1.OrganizationOnboarding1796900000000, _1797000000000_ProjectPlanning_1.ProjectPlanning1797000000000], subscribers: [],
+    migrations: [_1796391030334_InitialSchema_1.InitialSchema1796391030334, _1796600000000_PasswordRecovery_1.PasswordRecovery1796600000000, _1796700000000_PersonalWorkspace_1.PersonalWorkspace1796700000000, _1796800000000_PersonalSubtasks_1.PersonalSubtasks1796800000000, _1796900000000_OrganizationOnboarding_1.OrganizationOnboarding1796900000000, _1797000000000_ProjectPlanning_1.ProjectPlanning1797000000000, _1797100000000_DynamicWorkflows_1.DynamicWorkflows1797100000000], subscribers: [],
 });

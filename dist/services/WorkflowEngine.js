@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.workflowEngine = exports.WorkflowEngine = exports.DEFAULT_WORKFLOW_STAGES = void 0;
+const ProjectWorkflow_1 = require("./ProjectWorkflow");
 const data_source_1 = require("../config/data-source");
 const Workflow_1 = require("../entities/Workflow");
 const WorkflowStage_1 = require("../entities/WorkflowStage");
@@ -238,15 +239,15 @@ class WorkflowEngine {
     /**
      * Transition task to a new stage
      */
-    async transitionTask(taskId, toStageId, userId) {
-        const task = await this.taskRepo.findOne({
+    async transitionTask(taskId, toStageId, userId, m, version, projectId) {
+        const task = await m.getRepository(Task_1.Task).findOne({
             where: { id: taskId },
             relations: ["stage", "workflow", "workflow.stages"]
         });
         if (!task) {
             throw new errorHandler_1.ApiError("Task not found", 404);
         }
-        const toStage = await this.stageRepo.findOne({ where: { id: toStageId } });
+        const toStage = await m.getRepository(WorkflowStage_1.WorkflowStage).findOne({ where: { id: toStageId } });
         if (!toStage || !toStage.isActive || toStage.workflowId !== task.workflowId) {
             throw new errorHandler_1.ApiError("Target stage not found", 404);
         }
@@ -256,6 +257,13 @@ class WorkflowEngine {
         if (!isValidTransition) {
             throw new errorHandler_1.ApiError(`Cannot transition from "${fromStage.name}" to "${toStage.name}"`, 400);
         }
+        await (0, ProjectWorkflow_1.checkDependencies)(m, projectId, toStage);
+        if (fromStage.settings?.requireApproval && !(await m.query("SELECT 1 FROM project_phase_approvals WHERE stage_id=$1", [fromStage.id])).length)
+            throw new errorHandler_1.ApiError("Phase approval required before moving this task", 409);
+        if (toStage.settings?.maxWipLimit && await m.countBy(Task_1.Task, { stageId: toStage.id, isArchived: false }) >= toStage.settings.maxWipLimit)
+            throw new errorHandler_1.ApiError("Stage work-in-progress limit reached", 409);
+        const last = await m.findOne(TaskActivity_1.TaskActivity, { where: { taskId, type: TaskActivity_1.TaskActivityType.STAGE_CHANGED }, order: { createdAt: "DESC" } });
+        const now = new Date();
         // Execute onExit hook for current stage
         await this.executeOnExit(task, fromStage);
         // Update task
@@ -263,47 +271,48 @@ class WorkflowEngine {
         task.stageId = toStageId;
         task.stage = toStage;
         // Update status based on stage
-        if (toStage.isFinal) {
-            task.status = Task_1.TaskStatus.DONE;
-            task.completedAt = new Date();
-            task.completionPercentage = 100;
+        if (!task.workflow?.settings?.explicitTransitions) {
+            if (toStage.isFinal) {
+                task.status = Task_1.TaskStatus.DONE;
+                task.completedAt = new Date();
+                task.completionPercentage = 100;
+            }
+            else if (toStage.isDefault) {
+                task.status = Task_1.TaskStatus.TODO;
+                task.completedAt = null;
+                task.completionPercentage = 0;
+            }
+            else {
+                task.status = Task_1.TaskStatus.IN_PROGRESS;
+                task.completedAt = null;
+                task.completionPercentage = 0;
+            }
         }
-        else if (toStage.isDefault) {
-            task.status = Task_1.TaskStatus.TODO;
-            task.completedAt = null;
-            task.completionPercentage = 0;
-        }
-        else {
-            task.status = Task_1.TaskStatus.IN_PROGRESS;
-            task.completedAt = null;
-            task.completionPercentage = 0;
-        }
-        const savedTask = await this.taskRepo.save(task);
+        const savedTask = await m.getRepository(Task_1.Task).save(task);
         // Execute onEnter hook for new stage
-        await this.executeOnEnter(savedTask, toStage);
+        await this.executeOnEnter(savedTask, toStage, m);
         // Auto-generate worklog when task reaches final stage
-        if (toStage.isFinal) {
-            try {
-                await WorklogService_1.worklogService.createFromTaskCompletion(savedTask, userId);
-            }
-            catch (err) {
-                console.warn("Auto worklog creation skipped:", err.message);
-            }
+        if (toStage.isFinal && savedTask.status === Task_1.TaskStatus.DONE) {
+            await WorklogService_1.worklogService.createFromTaskCompletion(savedTask, userId, m);
         }
         // Log activity
-        const activity = this.activityRepo.create({
+        const activity = m.getRepository(TaskActivity_1.TaskActivity).create({
             taskId,
             userId,
             type: TaskActivity_1.TaskActivityType.STAGE_CHANGED,
             description: `Moved from "${fromStage.name}" to "${toStage.name}"`,
             details: {
+                workflowVersion: version, elapsedSeconds: Math.max(0, (now.getTime() - (last?.createdAt || task.createdAt).getTime()) / 1000),
+                rework: fromStage.isFinal || toStage.order < fromStage.order,
                 fromStageId: oldStageId,
                 toStageId,
                 fromStageName: fromStage.name,
                 toStageName: toStage.name
             }
         });
-        const savedActivity = await this.activityRepo.save(activity);
+        const savedActivity = await m.getRepository(TaskActivity_1.TaskActivity).save(activity);
+        if (savedTask.assigneeId && savedTask.assigneeId !== userId)
+            await (0, ProjectWorkflow_1.notifyStageMember)(m, savedTask.assigneeId, task.workflow.organizationId, projectId, toStage.id, "Task moved", toStage.name);
         return {
             success: true,
             task: savedTask,
@@ -317,7 +326,7 @@ class WorkflowEngine {
      */
     async validateTransition(workflow, fromStage, toStage) {
         // If no transitions defined, allow all
-        if (!workflow.transitions?.length) {
+        if (!workflow.transitions?.length && !workflow.settings?.explicitTransitions) {
             // By default, allow forward and backward if configured
             const allowBackward = workflow.settings?.allowBackwardTransition ?? true;
             if (!allowBackward && toStage.order < fromStage.order) {
@@ -326,7 +335,7 @@ class WorkflowEngine {
             return true;
         }
         // Check defined transitions
-        return workflow.transitions.some(t => t.fromStageId === fromStage.id && t.toStageId === toStage.id);
+        return (workflow.transitions || []).some(t => t.fromStageId === fromStage.id && t.toStageId === toStage.id);
     }
     /**
      * Execute onExit hook
@@ -342,7 +351,7 @@ class WorkflowEngine {
     /**
      * Execute onEnter hook
      */
-    async executeOnEnter(task, stage) {
+    async executeOnEnter(task, stage, m) {
         // Placeholder for stage enter logic
         if (stage.settings?.notifyOnEntry) {
             console.log(`Task ${task.id} entering stage ${stage.name}`);
@@ -350,7 +359,7 @@ class WorkflowEngine {
         // Auto-assign if configured
         if (stage.settings?.autoAssignTo && !task.assigneeId) {
             task.assigneeId = stage.settings.autoAssignTo;
-            await this.taskRepo.save(task);
+            await m.save(task);
         }
     }
     /**

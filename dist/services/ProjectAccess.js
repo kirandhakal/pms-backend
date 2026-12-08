@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.organizationAccess = organizationAccess;
 exports.projectAccess = projectAccess;
 exports.visibleStages = visibleStages;
+exports.stageVisible = stageVisible;
 exports.projectTasks = projectTasks;
 exports.taskAccess = taskAccess;
 exports.requireManagement = requireManagement;
@@ -52,7 +53,10 @@ async function visibleStages(access, userId, m = data_source_1.AppDataSource.man
     if (access.manage)
         return stages;
     const membership = await m.find(WorkflowStageMember_1.WorkflowStageMember, { where: { userId } });
-    return stages.filter(s => (s.visibility === 'PROJECT_WIDE' || membership.some(x => x.stageId === s.id)) && (!s.settings?.category && !s.settings?.visibleToRoles || (0, workflow_stages_1.canViewStage)(s, access.role)));
+    return stages.filter(s => stageVisible(s, access.role, membership.some(x => x.stageId === s.id)));
+}
+function stageVisible(s, role, member) {
+    return (s.visibility === "PROJECT_WIDE" || member) && (!s.settings?.category && !s.settings?.visibleToRoles || (0, workflow_stages_1.canViewStage)(s, role));
 }
 async function projectTasks(access, userId, m = data_source_1.AppDataSource.manager) {
     const stages = await visibleStages(access, userId, m);

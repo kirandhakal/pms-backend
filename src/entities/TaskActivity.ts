@@ -60,6 +60,9 @@ export class TaskActivity {
 
     @Column({ type: "jsonb", nullable: true })
     details?: {
+        workflowVersion?: number;
+        elapsedSeconds?: number;
+        rework?: boolean;
         fromStageId?: string;
         toStageId?: string;
         fromStageName?: string;
