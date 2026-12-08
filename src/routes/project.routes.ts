@@ -1,3 +1,6 @@
+import {archiveReport,reportArchives,reportSchedule,csvCell} from "../services/ReportArchiveService";
+import {kpiConfig,evaluateKpis,kpiHistory,correction} from "../services/PerformanceService";
+import { workloadReport, capacityException, saveThresholds } from "../services/WorkloadService";
 import { capacityReport,saveCapacity } from "../services/CapacityService";
 import { AppDataSource as db } from "../config/data-source";
 import { flowReport, iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
@@ -26,6 +29,9 @@ router.post('/',wrap(async(req,res)=>res.status(201).json(await pm.createProject
 router.get('/workflow-overview',wrap(async(req,res)=>res.json(await pm.workflowOverview(req.user!.id,org(req)))));
 router.get('/capacity',wrap(async(req,res)=>res.json(await capacityReport(req.user!.id,org(req),req.query))));
 router.put('/capacity',wrap(async(req,res)=>res.json(await saveCapacity(req.user!.id,org(req),req.body))));
+router.post('/capacity/exceptions',wrap(async(req,res)=>res.json(await capacityException(req.user!.id,org(req),req.body))));
+router.put('/capacity/thresholds',wrap(async(req,res)=>res.json(await saveThresholds(req.user!.id,org(req),req.body))));
+router.get('/:id/workload',wrap(async(req,res)=>res.json(await workloadReport(req.user!.id,org(req),id(req),req.query))));
 router.get('/eligible-members',wrap(async(req,res)=>res.json(await pm.eligibleMembers(req.user!.id,org(req)))));
 router.get('/capabilities',wrap(async(req,res)=>res.json({create:(await organizationAccess(req.user!.id,org(req))).admin})));
 router.post('/resources',wrap(async(req,res)=>res.status(201).json(await pm.createResource(req.user!.id,org(req),req.body))));
@@ -52,6 +58,11 @@ router.post('/:id/stages/:stageId/approve',wrap(async(req,res)=>{
  });
  res.json({message:"Phase approved"});
 }));
+router.get('/:id/kpis/config',wrap(async(req,res)=>res.json(await kpiConfig(req.user!.id,org(req),id(req)))));
+router.put('/:id/kpis/config',wrap(async(req,res)=>res.json(await kpiConfig(req.user!.id,org(req),id(req),req.body))));
+router.post('/:id/kpis/evaluate',wrap(async(req,res)=>res.json(await evaluateKpis(req.user!.id,org(req),id(req),req.body))));
+router.get('/:id/kpis/history',wrap(async(req,res)=>res.json(await kpiHistory(req.user!.id,org(req),id(req)))));
+router.post('/:id/kpis/corrections',wrap(async(req,res)=>res.json(await correction(req.user!.id,org(req),id(req),req.body))));
 router.get('/:id/flow',wrap(async(req,res)=>res.json(await flowReport(req.user!.id,org(req),id(req)))));
 router.get('/:id/iterations',wrap(async(req,res)=>res.json(await iterations(req.user!.id,org(req),id(req)))));
 router.post('/:id/iterations',wrap(async(req,res)=>{await updateIteration(req.user!.id,org(req),id(req),req.body);res.json({message:"Saved"});}));
@@ -83,6 +94,16 @@ router.post('/:id/documents/:documentId/link',wrap(async(req,res)=>{await docs.l
 router.get('/:id/resources',wrap(async(req,res)=>res.json(await pm.resourceList(req.user!.id,org(req),id(req)))));
 router.post('/:id/allocations',wrap(async(req,res)=>res.status(201).json(await pm.allocateResource(req.user!.id,org(req),id(req),req.body))));
 router.delete('/:id/allocations/:allocationId',wrap(async(req,res)=>{await pm.releaseResource(req.user!.id,org(req),id(req),z.uuid().parse(req.params.allocationId));res.json({message:'Resource released'});}));
+router.post('/:id/reports/archives',wrap(async(req,res)=>res.json(await archiveReport(req.user!.id,org(req),id(req),req.body))));
+router.get('/:id/reports/archives',wrap(async(req,res)=>res.json(await reportArchives(req.user!.id,org(req),id(req)))));
+router.get('/:id/reports/archives/:archiveId',wrap(async(req,res)=>res.json(await reportArchives(req.user!.id,org(req),id(req),z.uuid().parse(req.params.archiveId)))));
+router.get('/:id/reports/schedule',wrap(async(req,res)=>res.json(await reportSchedule(req.user!.id,org(req),id(req)))));
+router.put('/:id/reports/schedule',wrap(async(req,res)=>res.json(await reportSchedule(req.user!.id,org(req),id(req),req.body))));
+router.get('/:id/reports/csv',wrap(async(req,res)=>{
+ const r=await pm.report(req.user!.id,org(req),id(req),req.query);
+ res.set({'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="project-report.csv"','Cache-Control':'private, no-store'});
+ res.send([['Task','Status','Due date'],...r.tasks.map(t=>[t.name,t.status,t.dueDate])].map(row=>row.map(csvCell).join(',')).join('\r\n'));
+}));
 router.get('/:id/reports',wrap(async(req,res)=>res.json(await pm.report(req.user!.id,org(req),id(req),req.query))));
 router.get('/:id/reports/export',wrap(async(req,res)=>{
  const data=await pm.report(req.user!.id,org(req),id(req),req.query);

@@ -15,6 +15,7 @@ exports.overlaps = overlaps;
 exports.allocateResource = allocateResource;
 exports.releaseResource = releaseResource;
 exports.report = report;
+const WorkloadService_1 = require("./WorkloadService");
 const ProjectWorkflow_1 = require("./ProjectWorkflow");
 const ProjectPlanning_1 = require("./ProjectPlanning");
 const typeorm_1 = require("typeorm");
@@ -154,7 +155,7 @@ async function saveTask(userId, orgId, id, taskId, input) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         await (0, ProjectWorkflow_1.lockProject)(m, id, orgId);
         const a = await (0, ProjectAccess_1.projectAccess)(userId, id, orgId, m);
-        const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(250).optional(), description: zod_1.z.string().max(20000).optional(), assigneeId: zod_1.z.uuid().nullable().optional(), dueDate: exports.day.nullable().optional(), priority: zod_1.z.nativeEnum(Task_1.TaskPriority).optional(), stageId: zod_1.z.uuid().optional(), fromStageId: zod_1.z.uuid().optional(), status: zod_1.z.string().trim().min(1).max(60).optional(), blocked: zod_1.z.boolean().optional(), isArchived: zod_1.z.boolean().optional() }).strict().parse(input);
+        const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(250).optional(), description: zod_1.z.string().max(20000).optional(), assigneeId: zod_1.z.uuid().nullable().optional(), dueDate: exports.day.nullable().optional(), startDate: exports.day.nullable().optional(), workload: WorkloadService_1.workloadSchema.optional(), priority: zod_1.z.nativeEnum(Task_1.TaskPriority).optional(), stageId: zod_1.z.uuid().optional(), fromStageId: zod_1.z.uuid().optional(), status: zod_1.z.string().trim().min(1).max(60).optional(), blocked: zod_1.z.boolean().optional(), isArchived: zod_1.z.boolean().optional() }).strict().parse(input);
         const stages = await (0, ProjectAccess_1.visibleStages)(a, userId, m);
         const existing = taskId ? (await (0, ProjectAccess_1.projectTasks)(a, userId, m)).find(t => t.id === taskId) : undefined;
         if (!a.manage) {
@@ -175,6 +176,15 @@ async function saveTask(userId, orgId, id, taskId, input) {
                 throw new errorHandler_1.ApiError('Assignee must be a project member', 400);
             await (0, ProjectAccess_1.organizationAccess)(data.assigneeId, orgId, m);
         }
+        if (data.workload) {
+            const ids = data.workload.dependencies;
+            if (ids.includes(taskId || '') || new Set(ids).size !== ids.length || ids.length && await m.countBy(Task_1.Task, { id: (0, typeorm_1.In)(ids), projectId: id, isArchived: false }) !== ids.length)
+                throw new errorHandler_1.ApiError('Dependencies must reference other active project tasks', 400);
+        }
+        const start = data.startDate === undefined ? existing?.startDate?.toISOString().slice(0, 10) : data.startDate;
+        const end = data.dueDate === undefined ? existing?.dueDate?.toISOString().slice(0, 10) : data.dueDate;
+        if (start && end && start > end)
+            throw new errorHandler_1.ApiError('Task end date precedes start date', 400);
         if (data.stageId && !stages.some(s => s.id === data.stageId))
             throw new errorHandler_1.ApiError('Invalid project stage', 400);
         if (existing && data.stageId && existing.stageId !== data.stageId) {
@@ -183,6 +193,10 @@ async function saveTask(userId, orgId, id, taskId, input) {
             await WorkflowEngine_1.workflowEngine.transitionTask(existing.id, data.stageId, userId, m, await (0, ProjectWorkflow_1.workflowVersion)(m, id), id);
         }
         const task = existing ? await m.getRepository(Task_1.Task).findOneByOrFail({ id: existing.id }) : m.getRepository(Task_1.Task).create({ projectId: id, teamId: orgId, workflowId: a.project.workflowId, createdById: userId, stageId: stages.find(s => s.isDefault)?.id });
+        if (data.workload)
+            task.metadata = { ...task.metadata, ...data.workload };
+        if (data.startDate)
+            task.startDate = new Date(data.startDate + 'T00:00:00Z');
         if (data.blocked !== undefined)
             task.metadata = { ...task.metadata, blocked: data.blocked };
         if (data.name !== undefined)
@@ -223,6 +237,10 @@ async function saveTask(userId, orgId, id, taskId, input) {
             task.completionPercentage = task.status === Task_1.TaskStatus.DONE ? 100 : task.completionPercentage === 100 ? 0 : task.completionPercentage;
         }
         const saved = await m.save(task);
+        if (data.startDate === null)
+            await m.query('UPDATE tasks SET "startDate"=NULL WHERE id=$1', [saved.id]);
+        if (data.workload || data.startDate !== undefined || data.dueDate !== undefined || data.assigneeId !== undefined)
+            await m.save(TaskActivity_1.TaskActivity, m.create(TaskActivity_1.TaskActivity, { taskId: saved.id, userId, type: TaskActivity_1.TaskActivityType.UPDATED, description: 'Workload or schedule changed', details: { fieldName: 'workload', oldValue: existing ? { metadata: existing.metadata, startDate: existing.startDate, dueDate: existing.dueDate, assigneeId: existing.assigneeId } : null, newValue: data } }));
         if (data.status && saved.status === Task_1.TaskStatus.DONE && existing?.status !== Task_1.TaskStatus.DONE)
             await WorklogService_1.worklogService.createFromTaskCompletion(saved, userId, m);
         if (existing && data.status && data.status !== (existing.metadata?.workflowStatus || existing.status)) {

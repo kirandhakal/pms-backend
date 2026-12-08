@@ -36,6 +36,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const PerformanceService_1 = require("../services/PerformanceService");
+const WorkloadService_1 = require("../services/WorkloadService");
 const CapacityService_1 = require("../services/CapacityService");
 const data_source_1 = require("../config/data-source");
 const ProjectPlanning_1 = require("../services/ProjectPlanning");
@@ -69,6 +71,9 @@ router.post('/', wrap(async (req, res) => res.status(201).json(await pm.createPr
 router.get('/workflow-overview', wrap(async (req, res) => res.json(await pm.workflowOverview(req.user.id, org(req)))));
 router.get('/capacity', wrap(async (req, res) => res.json(await (0, CapacityService_1.capacityReport)(req.user.id, org(req), req.query))));
 router.put('/capacity', wrap(async (req, res) => res.json(await (0, CapacityService_1.saveCapacity)(req.user.id, org(req), req.body))));
+router.post('/capacity/exceptions', wrap(async (req, res) => res.json(await (0, WorkloadService_1.capacityException)(req.user.id, org(req), req.body))));
+router.put('/capacity/thresholds', wrap(async (req, res) => res.json(await (0, WorkloadService_1.saveThresholds)(req.user.id, org(req), req.body))));
+router.get('/:id/workload', wrap(async (req, res) => res.json(await (0, WorkloadService_1.workloadReport)(req.user.id, org(req), id(req), req.query))));
 router.get('/eligible-members', wrap(async (req, res) => res.json(await pm.eligibleMembers(req.user.id, org(req)))));
 router.get('/capabilities', wrap(async (req, res) => res.json({ create: (await (0, ProjectAccess_1.organizationAccess)(req.user.id, org(req))).admin })));
 router.post('/resources', wrap(async (req, res) => res.status(201).json(await pm.createResource(req.user.id, org(req), req.body))));
@@ -97,6 +102,11 @@ router.post('/:id/stages/:stageId/approve', wrap(async (req, res) => {
     });
     res.json({ message: "Phase approved" });
 }));
+router.get('/:id/kpis/config', wrap(async (req, res) => res.json(await (0, PerformanceService_1.kpiConfig)(req.user.id, org(req), id(req)))));
+router.put('/:id/kpis/config', wrap(async (req, res) => res.json(await (0, PerformanceService_1.kpiConfig)(req.user.id, org(req), id(req), req.body))));
+router.post('/:id/kpis/evaluate', wrap(async (req, res) => res.json(await (0, PerformanceService_1.evaluateKpis)(req.user.id, org(req), id(req), req.body))));
+router.get('/:id/kpis/history', wrap(async (req, res) => res.json(await (0, PerformanceService_1.kpiHistory)(req.user.id, org(req), id(req)))));
+router.post('/:id/kpis/corrections', wrap(async (req, res) => res.json(await (0, PerformanceService_1.correction)(req.user.id, org(req), id(req), req.body))));
 router.get('/:id/flow', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.flowReport)(req.user.id, org(req), id(req)))));
 router.get('/:id/iterations', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.iterations)(req.user.id, org(req), id(req)))));
 router.post('/:id/iterations', wrap(async (req, res) => { await (0, ProjectPlanning_1.updateIteration)(req.user.id, org(req), id(req), req.body); res.json({ message: "Saved" }); }));

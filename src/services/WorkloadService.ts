@@ -1,0 +1,66 @@
+import { z } from 'zod';
+import { AppDataSource as db } from '../config/data-source';
+import { organizationAccess, projectAccess, projectTasks } from './ProjectAccess';
+import { Task, TaskStatus } from '../entities/Task';
+import { Worklog } from '../entities/Worklog';
+import { In } from 'typeorm';
+import { ApiError } from '../middlewares/errorHandler';
+import { availableHours } from './CapacityService';
+
+export const periodSchema=z.object({from:z.iso.date(),to:z.iso.date()}).refine(r=>r.from<=r.to && Date.parse(r.to)-Date.parse(r.from)<=366*86400000,'Choose a period of at most one year');
+export const workloadSchema=z.object({estimatedHours:z.number().min(0).max(100000),storyPoints:z.number().min(0).max(10000).optional(),complexity:z.enum(['low','medium','high']).default('medium'),allocationPercent:z.number().min(0).max(100).default(100),expectedDailyHours:z.number().min(0).max(24).optional(),dependencies:z.array(z.uuid()).max(100).default([])}).strict();
+export type CapacityException={starts:string;ends:string;hours:number;user_id:string|null};
+export function scheduledEffort(task:{status:string;startDate?:Date|string;dueDate?:Date|string;metadata?:{estimatedHours?:number}}, actual:number,from:string,to:string,days:number[]) {
+ const remaining=Math.max(0,(task.metadata?.estimatedHours??0)-actual);
+ if(task.status===TaskStatus.DONE)return {hours:0,unscheduled:0,unknown:false};
+ if(task.metadata?.estimatedHours===undefined)return {hours:0,unscheduled:0,unknown:true};
+ if(!task.startDate||!task.dueDate)return {hours:0,unscheduled:remaining,unknown:false};
+ const start=new Date(task.startDate).toISOString().slice(0,10),end=new Date(task.dueDate).toISOString().slice(0,10);
+ const total=availableHours(start,end,1,days);
+ const overlap=availableHours(start>from?start:from,end<to?end:to,1,days);
+ return {hours:total?remaining*overlap/total:0,unscheduled:total?0:remaining,unknown:false};
+}
+export function periodCapacity(from:string,to:string,hours:number,days:number[],exceptions:CapacityException[]) {
+ let total=0;
+ for(let day=new Date(from+'T00:00:00Z');day<=new Date(to+'T00:00:00Z');day.setUTCDate(day.getUTCDate()+1)){
+  if(!days.includes(day.getUTCDay()))continue;
+  const date=day.toISOString().slice(0,10);
+  // Overlapping reservations consume capacity once, capped at the working day.
+  total+=Math.max(0,hours-exceptions.filter(e=>e.starts<=date&&e.ends>=date).reduce((n,e)=>n+Number(e.hours),0));
+ }
+ return total;
+}
+export async function capacityException(actor:string,org:string,input:unknown){
+ const data=z.object({userId:z.uuid().nullable(),from:z.iso.date(),to:z.iso.date(),hours:z.number().min(0).max(24),reason:z.string().trim().min(1).max(500)}).strict().refine(r=>r.from<=r.to).parse(input);
+ return db.transaction(async m=>{
+  if(!(await organizationAccess(actor,org,m)).admin)throw new ApiError('Organization administrator required',403);
+  if(data.userId)await organizationAccess(data.userId,org,m);
+  const [row]=await m.query('INSERT INTO capacity_exceptions(organization_id,user_id,starts,ends,hours,reason,actor) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[org,data.userId,data.from,data.to,data.hours,data.reason,actor]);
+  await m.query('INSERT INTO capacity_audit(organization_id,user_id,actor,settings) VALUES($1,$2,$3,$4)',[org,data.userId||actor,actor,{exception:row}]);return row;
+ });
+}
+export async function saveThresholds(actor:string,org:string,input:unknown){
+ const thresholds=z.object({under:z.number().min(0),near:z.number(),over:z.number().positive()}).strict().refine(t=>t.under<t.near&&t.near<t.over&&t.over<=1000).parse(input);
+ return db.transaction(async m=>{
+  if(!(await organizationAccess(actor,org,m)).admin)throw new ApiError('Organization administrator required',403);
+  await m.query('INSERT INTO workload_settings VALUES($1,$2) ON CONFLICT(organization_id) DO UPDATE SET thresholds=$2',[org,thresholds]);
+  await m.query('INSERT INTO capacity_audit(organization_id,user_id,actor,settings) VALUES($1,$2,$2,$3)',[org,actor,{thresholds}]);return thresholds;
+ });
+}
+export async function workloadReport(actor:string,org:string,id:string,input:unknown){
+ const range=periodSchema.parse(input),access=await projectAccess(actor,id,org);
+ const tasks=await projectTasks(access,actor);
+ const members=await db.query('SELECT u.id,u.name,coalesce(c.hours,8) AS hours,coalesce(c.days,ARRAY[1,2,3,4,5]) AS days FROM project_members pm JOIN users u ON u.id=pm."userId" LEFT JOIN member_capacity c ON c.user_id=u.id AND c.organization_id=$2 WHERE pm."projectId"=$1',[id,org]);
+ const exceptions=await db.query('SELECT *,starts::text,ends::text FROM capacity_exceptions WHERE organization_id=$1 AND starts<=$3 AND ends>=$2',[org,range.from,range.to]);
+ const [settings]=await db.query('SELECT thresholds FROM workload_settings WHERE organization_id=$1',[org]);
+ const thresholds=settings?.thresholds??{under:60,near:85,over:100};
+ const logs=tasks.length?await db.manager.findBy(Worklog,{taskId:In(tasks.map(t=>t.id))}):[];
+ const rows=members.map((member:{id:string;name:string;hours:number;days:number[]})=>{
+  const assigned=tasks.filter(t=>t.assigneeId===member.id);
+  const calculated=assigned.map(t=>({task:t,...scheduledEffort(t,logs.filter(l=>l.taskId===t.id).reduce((n,l)=>n+Number(l.hours),0),range.from,range.to,member.days)}));
+  const available=periodCapacity(range.from,range.to,Number(member.hours),member.days,exceptions.filter((e:CapacityException)=>!e.user_id||e.user_id===member.id));
+  const effort=calculated.reduce((n,t)=>n+t.hours,0),utilization=available?effort/available*100:null;
+  return {id:member.id,name:member.name,availableHours:available,assignedHours:effort,utilization,overallocatedHours:Math.max(0,effort-available),status:utilization===null?'Unavailable':utilization<thresholds.under?'Underallocated':utilization<=thresholds.near?'Balanced':utilization<=thresholds.over?'Near capacity':'Overallocated',unscheduledHours:calculated.reduce((n,t)=>n+t.unscheduled,0),unknownEstimates:calculated.filter(t=>t.unknown).length,blockedHours:calculated.filter(t=>t.task.metadata?.blocked).reduce((n,t)=>n+t.hours,0)};
+ });
+ return {range,thresholds,members:rows,unassigned:tasks.filter(t=>!t.assigneeId&&t.status!==TaskStatus.DONE),tasks,exceptions:exceptions.filter((e:CapacityException)=>access.admin||e.user_id===actor||!e.user_id),scope:'Selected project; capacity is shared with other commitments.'};
+}
