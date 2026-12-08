@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const ReportArchiveService_1 = require("./services/ReportArchiveService");
 const rateLimit_1 = require("./middlewares/rateLimit");
 require("reflect-metadata");
 const http_1 = require("http");
@@ -37,6 +38,22 @@ app.use(errorHandler_1.errorHandler);
 data_source_1.AppDataSource.initialize()
     .then(() => {
     console.log("Data Source has been initialized!");
+    let generatingReports = false;
+    const reports = setInterval(async () => {
+        if (generatingReports)
+            return;
+        generatingReports = true;
+        try {
+            await (0, ReportArchiveService_1.runReportSchedules)();
+        }
+        catch (error) {
+            console.error('Scheduled report generation failed', error);
+        }
+        finally {
+            generatingReports = false;
+        }
+    }, 60000);
+    reports.unref();
     const server = (0, http_1.createServer)(app);
     (0, chat_1.attachChat)(server);
     server.listen(PORT, () => {

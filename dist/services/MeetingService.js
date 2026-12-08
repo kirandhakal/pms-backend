@@ -108,6 +108,9 @@ class MeetingService {
      * List meetings for org and/or personal scope with optional filters.
      */
     async listMeetings(filters) {
+        const scope = filters.organizationId ? await (0, ProjectAccess_1.organizationAccess)(filters.userId, filters.organizationId) : null;
+        if (filters.projectId)
+            await (0, ProjectAccess_1.projectAccess)(filters.userId, filters.projectId, filters.organizationId);
         const qb = this.meetingRepo
             .createQueryBuilder("m")
             .leftJoinAndSelect("m.participants", "p")
@@ -124,6 +127,9 @@ class MeetingService {
                 organizationId: filters.organizationId,
             });
         }
+        qb.andWhere('(m.visibility=:public OR m."createdById"=:viewer OR p."userId"=:viewer)', { public: Meeting_1.MeetingVisibility.PUBLIC, viewer: filters.userId });
+        if (scope && !scope.admin)
+            qb.andWhere(`(m."projectId" IS NULL OR project."managerId"=:viewer OR project."teamLeadId"=:viewer OR EXISTS(SELECT 1 FROM project_members member WHERE member."projectId"=project.id AND member."userId"=:viewer AND (project.visibility='project' OR member.role IN ('PROJECT_MANAGER','TEAM_LEAD'))))`, { viewer: filters.userId });
         if (filters.projectId) {
             qb.andWhere("m.projectId = :projectId", { projectId: filters.projectId });
         }

@@ -12,7 +12,7 @@ const ProjectManagementService_1 = require("./ProjectManagementService");
 const WorkloadService_1 = require("./WorkloadService");
 const errorHandler_1 = require("../middlewares/errorHandler");
 const ProjectWorkflow_1 = require("./ProjectWorkflow");
-async function archiveReport(actor, org, id, input, key) {
+async function archiveReport(actor, org, id, input, key, kind = 'progress') {
     const range = WorkloadService_1.periodSchema.parse(input), access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
     if (!access.can("reports"))
         throw new errorHandler_1.ApiError('Project manager required', 403);
@@ -21,8 +21,9 @@ async function archiveReport(actor, org, id, input, key) {
     const [plan] = await data_source_1.AppDataSource.query('SELECT methodology,config FROM project_plans WHERE project_id=$1', [id]);
     const [kpi] = await data_source_1.AppDataSource.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND subject_id IS NULL AND starts=$2 AND ends=$3 ORDER BY created_at DESC LIMIT 1', [id, range.from, range.to]);
     const version = await (0, ProjectWorkflow_1.workflowVersion)(data_source_1.AppDataSource.manager, id);
-    const content = { progress, workload, methodology: plan?.methodology ?? 'custom', plan: plan?.config ?? null, kpi: kpi ?? null };
-    const [saved] = await data_source_1.AppDataSource.query(`INSERT INTO project_report_archives(project_id,kind,starts,ends,workflow_version,kpi_version,content,actor,deduplication_key) VALUES($1,'progress',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=excluded.deduplication_key RETURNING *`, [id, range.from, range.to, version, kpi?.config_version ?? 0, content, actor, key ?? null]);
+    const iterations = plan && (plan.methodology === 'scrum' || plan.methodology === 'agile' || plan.config.stages.some((s) => s.method === 'scrum' || s.method === 'agile')) ? await data_source_1.AppDataSource.query('SELECT id,name,goal,starts,ends,review,retrospective,closed_at FROM project_iterations WHERE project_id=$1 AND starts<=$3 AND ends>=$2', [id, range.from, range.to]) : undefined;
+    const content = { progress, workload, iterations, methodology: plan?.methodology ?? 'custom', plan: plan?.config ?? null, kpi: kpi ?? null };
+    const [saved] = await data_source_1.AppDataSource.query(`INSERT INTO project_report_archives(project_id,kind,starts,ends,workflow_version,kpi_version,content,actor,deduplication_key) VALUES($1,$9,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=excluded.deduplication_key RETURNING *`, [id, range.from, range.to, version, kpi?.config_version ?? 0, content, actor, key ?? null, kind]);
     return saved;
 }
 async function reportArchives(actor, org, id, archiveId) {
@@ -50,6 +51,17 @@ async function reportSchedule(actor, org, id, input) {
     return row;
 }
 async function runReportSchedules() {
+    const jobs = await data_source_1.AppDataSource.query('SELECT j.*,p."teamId" AS org,p."managerId" AS actor,p."createdAt" AS started FROM project_report_jobs j JOIN projects p ON p.id=j.project_id WHERE j.processed_at IS NULL ORDER BY j.id LIMIT 20');
+    for (const job of jobs) {
+        try {
+            const to = new Date(job.occurred_at).toISOString().slice(0, 10), from = new Date(Math.max(new Date(job.started).getTime(), Date.parse(to) - 365 * 86400000)).toISOString().slice(0, 10);
+            await archiveReport(job.actor, job.org, job.project_id, { from, to }, job.event_key, job.kind);
+            await data_source_1.AppDataSource.query('UPDATE project_report_jobs SET processed_at=now(),last_error=NULL WHERE id=$1', [job.id]);
+        }
+        catch (e) {
+            await data_source_1.AppDataSource.query('UPDATE project_report_jobs SET last_error=$2 WHERE id=$1', [job.id, e instanceof errorHandler_1.ApiError ? e.message : 'Report generation failed']);
+        }
+    }
     const rows = await data_source_1.AppDataSource.query('SELECT s.*,s.next_run::text,p."teamId" AS org FROM project_report_schedules s JOIN projects p ON p.id=s.project_id WHERE s.enabled AND s.next_run<=CURRENT_DATE ORDER BY s.next_run LIMIT 20');
     for (const s of rows) {
         try {

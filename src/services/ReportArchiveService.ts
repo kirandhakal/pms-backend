@@ -6,7 +6,7 @@ import {workloadReport,periodSchema} from './WorkloadService';
 import {ApiError} from '../middlewares/errorHandler';
 import {workflowVersion} from './ProjectWorkflow';
 
-export async function archiveReport(actor:string,org:string,id:string,input:unknown,key?:string){
+export async function archiveReport(actor:string,org:string,id:string,input:unknown,key?:string,kind='progress'){
  const range=periodSchema.parse(input),access=await projectAccess(actor,id,org);
  if(!access.can("reports"))throw new ApiError('Project manager required',403);
  const progress=await report(actor,org,id,range);
@@ -14,8 +14,9 @@ export async function archiveReport(actor:string,org:string,id:string,input:unkn
  const [plan]=await db.query('SELECT methodology,config FROM project_plans WHERE project_id=$1',[id]);
  const [kpi]=await db.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND subject_id IS NULL AND starts=$2 AND ends=$3 ORDER BY created_at DESC LIMIT 1',[id,range.from,range.to]);
  const version=await workflowVersion(db.manager,id);
- const content={progress,workload,methodology:plan?.methodology??'custom',plan:plan?.config??null,kpi:kpi??null};
- const [saved]=await db.query(`INSERT INTO project_report_archives(project_id,kind,starts,ends,workflow_version,kpi_version,content,actor,deduplication_key) VALUES($1,'progress',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=excluded.deduplication_key RETURNING *`,[id,range.from,range.to,version,kpi?.config_version??0,content,actor,key??null]);return saved;
+ const iterations=plan&&(plan.methodology==='scrum'||plan.methodology==='agile'||plan.config.stages.some((s:{method?:string})=>s.method==='scrum'||s.method==='agile'))?await db.query('SELECT id,name,goal,starts,ends,review,retrospective,closed_at FROM project_iterations WHERE project_id=$1 AND starts<=$3 AND ends>=$2',[id,range.from,range.to]):undefined;
+ const content={progress,workload,iterations,methodology:plan?.methodology??'custom',plan:plan?.config??null,kpi:kpi??null};
+ const [saved]=await db.query(`INSERT INTO project_report_archives(project_id,kind,starts,ends,workflow_version,kpi_version,content,actor,deduplication_key) VALUES($1,$9,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=excluded.deduplication_key RETURNING *`,[id,range.from,range.to,version,kpi?.config_version??0,content,actor,key??null,kind]);return saved;
 }
 export async function reportArchives(actor:string,org:string,id:string,archiveId?:string){
  const access=await projectAccess(actor,id,org);
@@ -30,6 +31,15 @@ export async function reportSchedule(actor:string,org:string,id:string,input?:un
  const [row]=await db.query('INSERT INTO project_report_schedules(project_id,actor,interval_days,next_run,enabled) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id) DO UPDATE SET actor=$2,interval_days=$3,next_run=$4,enabled=$5,last_error=NULL RETURNING *',[id,actor,data.intervalDays,data.nextRun,data.enabled]);return row;
 }
 export async function runReportSchedules(){
+ const jobs=await db.query('SELECT j.*,p."teamId" AS org,p."managerId" AS actor,p."createdAt" AS started FROM project_report_jobs j JOIN projects p ON p.id=j.project_id WHERE j.processed_at IS NULL ORDER BY j.id LIMIT 20');
+ for(const job of jobs){
+  try{
+   const to=new Date(job.occurred_at).toISOString().slice(0,10),from=new Date(Math.max(new Date(job.started).getTime(),Date.parse(to)-365*86400000)).toISOString().slice(0,10);
+   await archiveReport(job.actor,job.org,job.project_id,{from,to},job.event_key,job.kind);
+   await db.query('UPDATE project_report_jobs SET processed_at=now(),last_error=NULL WHERE id=$1',[job.id]);
+  }catch(e){await db.query('UPDATE project_report_jobs SET last_error=$2 WHERE id=$1',[job.id,e instanceof ApiError?e.message:'Report generation failed']);}
+ }
+
  const rows=await db.query('SELECT s.*,s.next_run::text,p."teamId" AS org FROM project_report_schedules s JOIN projects p ON p.id=s.project_id WHERE s.enabled AND s.next_run<=CURRENT_DATE ORDER BY s.next_run LIMIT 20');
  for(const s of rows){
   try{

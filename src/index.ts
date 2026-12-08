@@ -1,3 +1,4 @@
+import {runReportSchedules} from "./services/ReportArchiveService";
 import { rateLimit } from './middlewares/rateLimit';
 import "reflect-metadata";
 import { createServer } from "http";
@@ -37,6 +38,13 @@ app.use(errorHandler);
 AppDataSource.initialize()
     .then(() => {
         console.log("Data Source has been initialized!");
+        let generatingReports=false;
+        const reports=setInterval(async()=>{
+            if(generatingReports)return;
+            generatingReports=true;
+            try{await runReportSchedules();}catch(error){console.error('Scheduled report generation failed',error);}finally{generatingReports=false;}
+        },60000);
+        reports.unref();
         const server = createServer(app);
         attachChat(server);
         server.listen(PORT, () => {

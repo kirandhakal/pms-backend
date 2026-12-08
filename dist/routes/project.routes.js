@@ -75,6 +75,7 @@ router.get('/workflow-overview', wrap(async (req, res) => res.json(await pm.work
 router.get('/capacity', wrap(async (req, res) => res.json(await (0, CapacityService_1.capacityReport)(req.user.id, org(req), req.query))));
 router.put('/capacity', wrap(async (req, res) => res.json(await (0, CapacityService_1.saveCapacity)(req.user.id, org(req), req.body))));
 router.post('/capacity/exceptions', wrap(async (req, res) => res.json(await (0, WorkloadService_1.capacityException)(req.user.id, org(req), req.body))));
+router.delete('/capacity/exceptions/:exceptionId', wrap(async (req, res) => res.json(await (0, WorkloadService_1.removeCapacityException)(req.user.id, org(req), zod_1.z.uuid().parse(req.params.exceptionId)))));
 router.put('/capacity/thresholds', wrap(async (req, res) => res.json(await (0, WorkloadService_1.saveThresholds)(req.user.id, org(req), req.body))));
 router.get('/:id/workload', wrap(async (req, res) => res.json(await (0, WorkloadService_1.workloadReport)(req.user.id, org(req), id(req), req.query))));
 router.get('/eligible-members', wrap(async (req, res) => res.json(await pm.eligibleMembers(req.user.id, org(req)))));
