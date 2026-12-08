@@ -36,6 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const CapacityService_1 = require("../services/CapacityService");
 const data_source_1 = require("../config/data-source");
 const ProjectPlanning_1 = require("../services/ProjectPlanning");
 const ProjectWorkflow_1 = require("../services/ProjectWorkflow");
@@ -66,6 +67,8 @@ const id = (req) => zod_1.z.uuid().parse(req.params.id);
 router.get('/', wrap(async (req, res) => res.json(await pm.listProjects(req.user.id, org(req)))));
 router.post('/', wrap(async (req, res) => res.status(201).json(await pm.createProject(req.user.id, org(req), req.body))));
 router.get('/workflow-overview', wrap(async (req, res) => res.json(await pm.workflowOverview(req.user.id, org(req)))));
+router.get('/capacity', wrap(async (req, res) => res.json(await (0, CapacityService_1.capacityReport)(req.user.id, org(req), req.query))));
+router.put('/capacity', wrap(async (req, res) => res.json(await (0, CapacityService_1.saveCapacity)(req.user.id, org(req), req.body))));
 router.get('/eligible-members', wrap(async (req, res) => res.json(await pm.eligibleMembers(req.user.id, org(req)))));
 router.get('/capabilities', wrap(async (req, res) => res.json({ create: (await (0, ProjectAccess_1.organizationAccess)(req.user.id, org(req))).admin })));
 router.post('/resources', wrap(async (req, res) => res.status(201).json(await pm.createResource(req.user.id, org(req), req.body))));

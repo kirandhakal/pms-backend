@@ -1,3 +1,4 @@
+import { capacityReport,saveCapacity } from "../services/CapacityService";
 import { AppDataSource as db } from "../config/data-source";
 import { flowReport, iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
 import { editWorkflow, lockProject, recordPhase, taskHistory, workflowView } from "../services/ProjectWorkflow";
@@ -23,6 +24,8 @@ const id=(req:AuthRequest)=>z.uuid().parse(req.params.id);
 router.get('/',wrap(async(req,res)=>res.json(await pm.listProjects(req.user!.id,org(req)))));
 router.post('/',wrap(async(req,res)=>res.status(201).json(await pm.createProject(req.user!.id,org(req),req.body))));
 router.get('/workflow-overview',wrap(async(req,res)=>res.json(await pm.workflowOverview(req.user!.id,org(req)))));
+router.get('/capacity',wrap(async(req,res)=>res.json(await capacityReport(req.user!.id,org(req),req.query))));
+router.put('/capacity',wrap(async(req,res)=>res.json(await saveCapacity(req.user!.id,org(req),req.body))));
 router.get('/eligible-members',wrap(async(req,res)=>res.json(await pm.eligibleMembers(req.user!.id,org(req)))));
 router.get('/capabilities',wrap(async(req,res)=>res.json({create:(await organizationAccess(req.user!.id,org(req))).admin})));
 router.post('/resources',wrap(async(req,res)=>res.status(201).json(await pm.createResource(req.user!.id,org(req),req.body))));
