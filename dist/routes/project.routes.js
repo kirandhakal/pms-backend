@@ -93,8 +93,8 @@ router.post('/:id/stages/:stageId/approve', wrap(async (req, res) => {
     await data_source_1.AppDataSource.transaction(async (m) => {
         await (0, ProjectWorkflow_1.lockProject)(m, projectId, org(req));
         const access = await (0, ProjectAccess_1.projectAccess)(req.user.id, projectId, org(req), m);
-        if (!access.manageMembers)
-            throw new errorHandler_1.ApiError("Project manager required", 403);
+        if (!access.can("approvals"))
+            throw new errorHandler_1.ApiError("Project approval permission required", 403);
         const stage = zod_1.z.uuid().parse(req.params.stageId);
         const saved = await m.query(`INSERT INTO project_phase_approvals(stage_id,approved_by)
      SELECT s.id,$2 FROM workflow_stages s JOIN projects p ON p."workflowId"=s."workflowId"
@@ -123,8 +123,8 @@ router.get('/:id/summary', wrap(async (req, res) => res.json(await pm.projectDet
 router.get('/:id/workflow/config', wrap(async (req, res) => res.json(await (0, ProjectWorkflow_1.workflowView)(req.user.id, org(req), id(req)))));
 router.get('/:id/workflow/versions/:version', wrap(async (req, res) => {
     const a = await (0, ProjectAccess_1.projectAccess)(req.user.id, id(req), org(req));
-    if (!a.manageMembers)
-        throw new errorHandler_1.ApiError("Project manager required", 403);
+    if (!a.can("workflow"))
+        throw new errorHandler_1.ApiError("Workflow permission required", 403);
     const [row] = await data_source_1.AppDataSource.query("SELECT * FROM project_workflow_versions WHERE project_id=$1 AND version=$2", [id(req), zod_1.z.coerce.number().int().nonnegative().parse(req.params.version)]);
     if (!row)
         throw new errorHandler_1.ApiError("Workflow version not found", 404);

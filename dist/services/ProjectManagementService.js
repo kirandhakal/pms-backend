@@ -129,15 +129,22 @@ async function projectDetail(userId, orgId, id) {
     return { project: a.project, members: members.map(x => ({ id: x.id, userId: x.userId, role: x.role, user: (0, exports.publicUser)(x.user) })), tasks: tasks.map(t => {
             const rules = stages.find(s => s.id === t.stageId)?.settings?.rules;
             return { ...t, canTransition: a.manage || t.assigneeId === userId || !!rules?.members.includes(userId) || !!rules?.roles.includes(a.role) };
-        }), stages, summary: taskSummary(tasks), loggedHours: permittedLogs.reduce((s, w) => s + Number(w.hours), 0), worklogs: permittedLogs, permissions: { manage: a.manage, manageMembers: a.manageMembers, manageCatalog: a.admin }, viewerRole: a.role };
+        }), stages, summary: taskSummary(tasks), loggedHours: permittedLogs.reduce((s, w) => s + Number(w.hours), 0), worklogs: permittedLogs, permissions: { manage: a.manage, manageMembers: a.manageMembers, manageCatalog: a.admin, actions: Object.fromEntries(['tasks', 'workload', 'workflow', 'approvals', 'members', 'kpi', 'reports', 'documents', 'resources'].map(key => [key, a.can(key)])) }, viewerRole: a.role };
 }
 async function updateMember(userId, orgId, id, input) {
     const data = zod_1.z.object({ userId: zod_1.z.uuid(), role: zod_1.z.nativeEnum(ProjectMember_1.ProjectMemberRole) }).parse(input);
     return data_source_1.AppDataSource.transaction(async (m) => {
         await m.getRepository(Project_1.Project).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
         const a = await (0, ProjectAccess_1.projectAccess)(userId, id, orgId, m);
-        if (!a.manageMembers)
+        if (!a.can("members"))
             throw new errorHandler_1.ApiError('Membership management permission required', 403);
+        if (!a.manageMembers && (data.role === ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER || data.role === ProjectMember_1.ProjectMemberRole.TEAM_LEAD))
+            throw new errorHandler_1.ApiError('Delegated membership managers cannot assign management roles', 403);
+        if (!a.manageMembers) {
+            const current = await m.findOneBy(ProjectMember_1.ProjectMember, { projectId: id, userId: data.userId });
+            if (current?.role === ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER || current?.role === ProjectMember_1.ProjectMemberRole.TEAM_LEAD)
+                throw new errorHandler_1.ApiError('Only project managers can change management roles', 403);
+        }
         await (0, ProjectAccess_1.organizationAccess)(data.userId, orgId, m);
         if (data.userId === a.project.managerId && data.role !== ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER)
             throw new errorHandler_1.ApiError('The project manager must retain their role', 409);
@@ -158,7 +165,8 @@ async function saveTask(userId, orgId, id, taskId, input, manager) {
         const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(250).optional(), description: zod_1.z.string().max(20000).optional(), assigneeId: zod_1.z.uuid().nullable().optional(), dueDate: exports.day.nullable().optional(), startDate: exports.day.nullable().optional(), workload: WorkloadService_1.workloadSchema.optional(), priority: zod_1.z.nativeEnum(Task_1.TaskPriority).optional(), stageId: zod_1.z.uuid().optional(), fromStageId: zod_1.z.uuid().optional(), status: zod_1.z.string().trim().min(1).max(60).optional(), blocked: zod_1.z.boolean().optional(), isArchived: zod_1.z.boolean().optional() }).strict().parse(input);
         const stages = await (0, ProjectAccess_1.visibleStages)(a, userId, m);
         const existing = taskId ? (await (0, ProjectAccess_1.projectTasks)(a, userId, m)).find(t => t.id === taskId) : undefined;
-        if (!a.manage) {
+        const workloadOnly = Object.keys(data).every(k => ['workload', 'startDate', 'dueDate', 'assigneeId'].includes(k));
+        if (!a.manage && !a.can('tasks') && !(workloadOnly && a.can('workload') && existing)) {
             const source = stages.find(s => s.id === existing?.stageId);
             const assigned = source?.settings?.rules;
             const permitted = assigned?.members.includes(userId) || assigned?.roles.includes(a.role) || existing?.assigneeId === userId;
@@ -277,7 +285,8 @@ async function allocateResource(userId, orgId, id, input) {
     const data = zod_1.z.object({ resourceId: zod_1.z.uuid(), startDate: exports.day, endDate: exports.day }).refine(x => x.startDate <= x.endDate, 'End date precedes start date').parse(input);
     return data_source_1.AppDataSource.transaction(async (m) => {
         const a = await (0, ProjectAccess_1.projectAccess)(userId, id, orgId, m);
-        (0, ProjectAccess_1.requireManagement)(a);
+        if (!a.manage && !a.can('resources'))
+            throw new errorHandler_1.ApiError('Resource permission required', 403);
         const r = await m.getRepository(ProjectAssets_1.OrganizationResource).findOne({ where: { id: data.resourceId, organizationId: orgId }, lock: { mode: 'pessimistic_write' } });
         if (!r)
             throw new errorHandler_1.ApiError('Resource not found', 404);

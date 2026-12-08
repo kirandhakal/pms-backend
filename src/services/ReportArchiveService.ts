@@ -8,7 +8,7 @@ import {workflowVersion} from './ProjectWorkflow';
 
 export async function archiveReport(actor:string,org:string,id:string,input:unknown,key?:string){
  const range=periodSchema.parse(input),access=await projectAccess(actor,id,org);
- if(!access.manageMembers)throw new ApiError('Project manager required',403);
+ if(!access.can("reports"))throw new ApiError('Project manager required',403);
  const progress=await report(actor,org,id,range);
  const workload=await workloadReport(actor,org,id,range);
  const [plan]=await db.query('SELECT methodology,config FROM project_plans WHERE project_id=$1',[id]);
@@ -19,12 +19,12 @@ export async function archiveReport(actor:string,org:string,id:string,input:unkn
 }
 export async function reportArchives(actor:string,org:string,id:string,archiveId?:string){
  const access=await projectAccess(actor,id,org);
- if(!access.manageMembers)throw new ApiError('Historical management report permission required',403);
+ if(!access.can("reports"))throw new ApiError('Historical management report permission required',403);
  if(archiveId){const [row]=await db.query('SELECT * FROM project_report_archives WHERE project_id=$1 AND id=$2',[id,archiveId]);if(!row)throw new ApiError('Report not found',404);return row;}
  return db.query('SELECT id,kind,starts,ends,workflow_version,kpi_version,created_at FROM project_report_archives WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100',[id]);
 }
 export async function reportSchedule(actor:string,org:string,id:string,input?:unknown){
- const access=await projectAccess(actor,id,org);if(!access.manageMembers)throw new ApiError('Project manager required',403);
+ const access=await projectAccess(actor,id,org);if(!access.can("reports"))throw new ApiError('Project manager required',403);
  if(input===undefined){const [row]=await db.query('SELECT * FROM project_report_schedules WHERE project_id=$1',[id]);return row??null;}
  const data=z.object({intervalDays:z.number().int().min(1).max(366),nextRun:z.iso.date(),enabled:z.boolean()}).strict().parse(input);
  const [row]=await db.query('INSERT INTO project_report_schedules(project_id,actor,interval_days,next_run,enabled) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id) DO UPDATE SET actor=$2,interval_days=$3,next_run=$4,enabled=$5,last_error=NULL RETURNING *',[id,actor,data.intervalDays,data.nextRun,data.enabled]);return row;

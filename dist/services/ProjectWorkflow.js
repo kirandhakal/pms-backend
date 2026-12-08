@@ -92,10 +92,10 @@ async function workflowView(user, org, id) {
             throw new errorHandler_1.ApiError("Project has no configured workflow", 404);
         const [plan] = await m.query("SELECT methodology FROM project_plans WHERE project_id=$1", [id]);
         const version = await workflowVersion(m, id);
-        const events = await m.query("SELECT * FROM project_phase_events WHERE project_id=$1 AND ($3::boolean OR stage_id=ANY($2::uuid[])) ORDER BY id DESC", [id, stages.map(s => s.id), access.manageMembers]);
-        const versions = access.manageMembers ? await m.query("SELECT version,recorded_at,actor FROM project_workflow_versions WHERE project_id=$1 ORDER BY version DESC", [id]) : [];
-        const departments = access.manageMembers ? await m.query('SELECT id,name FROM departments WHERE "organizationId"=$1 AND "isActive" ORDER BY name', [org]) : [];
-        const teams = access.manageMembers ? await m.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 ORDER BY name", [org]) : [];
+        const events = await m.query("SELECT * FROM project_phase_events WHERE project_id=$1 AND ($3::boolean OR stage_id=ANY($2::uuid[])) ORDER BY id DESC", [id, stages.map(s => s.id), access.can("workflow")]);
+        const versions = access.can("workflow") ? await m.query("SELECT version,recorded_at,actor FROM project_workflow_versions WHERE project_id=$1 ORDER BY version DESC", [id]) : [];
+        const departments = access.can("workflow") ? await m.query('SELECT id,name FROM departments WHERE "organizationId"=$1 AND "isActive" ORDER BY name', [org]) : [];
+        const teams = access.can("workflow") ? await m.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 ORDER BY name", [org]) : [];
         const approvals = await m.query("SELECT stage_id FROM project_phase_approvals WHERE stage_id=ANY($1::uuid[])", [stages.map(s => s.id)]);
         return { version, statuses: workflow.settings?.taskStatuses || exports.defaultTaskStatuses, methodology: plan?.methodology, stages: configuration(workflow, stages), events, versions, departments, teams, approvals: approvals.map((a) => a.stage_id) };
     });
@@ -150,7 +150,7 @@ async function editWorkflow(user, org, id, input, preview) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         await lockProject(m, id, org);
         const a = await (0, ProjectAccess_1.projectAccess)(user, id, org, m);
-        if (!a.manageMembers)
+        if (!a.can("workflow"))
             throw new errorHandler_1.ApiError("Project manager required", 403);
         const wid = a.project.workflowId;
         if (!wid || await m.countBy(Project_1.Project, { workflowId: wid }) !== 1)
@@ -250,7 +250,7 @@ async function recordPhase(user, org, id, input) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         await lockProject(m, id, org);
         const a = await (0, ProjectAccess_1.projectAccess)(user, id, org, m);
-        if (!a.manageMembers)
+        if (!a.can("approvals"))
             throw new errorHandler_1.ApiError("Project manager required", 403);
         const stages = await (0, ProjectAccess_1.visibleStages)(a, user, m), stage = stages.find(s => s.id === data.stage);
         if (!stage)

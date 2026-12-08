@@ -2,7 +2,7 @@ import {permissionGrants} from "../services/ProjectGrantService";
 import {projectCalendar} from "../services/ProjectCalendarService";
 import {archiveReport,reportArchives,reportSchedule,csvCell} from "../services/ReportArchiveService";
 import {kpiConfig,evaluateKpis,kpiHistory,correction} from "../services/PerformanceService";
-import { workloadReport, capacityException, saveThresholds } from "../services/WorkloadService";
+import { workloadReport, capacityException, removeCapacityException, saveThresholds } from "../services/WorkloadService";
 import { capacityReport,saveCapacity } from "../services/CapacityService";
 import { AppDataSource as db } from "../config/data-source";
 import { flowReport, iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
@@ -32,6 +32,7 @@ router.get('/workflow-overview',wrap(async(req,res)=>res.json(await pm.workflowO
 router.get('/capacity',wrap(async(req,res)=>res.json(await capacityReport(req.user!.id,org(req),req.query))));
 router.put('/capacity',wrap(async(req,res)=>res.json(await saveCapacity(req.user!.id,org(req),req.body))));
 router.post('/capacity/exceptions',wrap(async(req,res)=>res.json(await capacityException(req.user!.id,org(req),req.body))));
+router.delete('/capacity/exceptions/:exceptionId',wrap(async(req,res)=>res.json(await removeCapacityException(req.user!.id,org(req),z.uuid().parse(req.params.exceptionId)))));
 router.put('/capacity/thresholds',wrap(async(req,res)=>res.json(await saveThresholds(req.user!.id,org(req),req.body))));
 router.get('/:id/workload',wrap(async(req,res)=>res.json(await workloadReport(req.user!.id,org(req),id(req),req.query))));
 router.get('/eligible-members',wrap(async(req,res)=>res.json(await pm.eligibleMembers(req.user!.id,org(req)))));
@@ -50,7 +51,7 @@ router.post('/:id/stages/:stageId/approve',wrap(async(req,res)=>{
  await db.transaction(async m=>{
  await lockProject(m,projectId,org(req));
  const access=await projectAccess(req.user!.id,projectId,org(req),m);
- if(!access.manageMembers) throw new ApiError("Project manager required",403);
+ if(!access.can("approvals")) throw new ApiError("Project approval permission required",403);
  const stage=z.uuid().parse(req.params.stageId);
  const saved=await m.query(`INSERT INTO project_phase_approvals(stage_id,approved_by)
      SELECT s.id,$2 FROM workflow_stages s JOIN projects p ON p."workflowId"=s."workflowId"
@@ -78,7 +79,7 @@ router.get('/:id/summary',wrap(async(req,res)=>res.json(await pm.projectDetail(r
 router.get('/:id/workflow/config',wrap(async(req,res)=>res.json(await workflowView(req.user!.id,org(req),id(req)))));
 router.get('/:id/workflow/versions/:version',wrap(async(req,res)=>{
  const a=await projectAccess(req.user!.id,id(req),org(req));
- if(!a.manageMembers) throw new ApiError("Project manager required",403);
+ if(!a.can("workflow")) throw new ApiError("Workflow permission required",403);
  const [row]=await db.query("SELECT * FROM project_workflow_versions WHERE project_id=$1 AND version=$2",[id(req),z.coerce.number().int().nonnegative().parse(req.params.version)]);
  if(!row) throw new ApiError("Workflow version not found",404);
  res.json(row);

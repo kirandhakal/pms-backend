@@ -14,7 +14,7 @@ const errorHandler_1 = require("../middlewares/errorHandler");
 const ProjectWorkflow_1 = require("./ProjectWorkflow");
 async function archiveReport(actor, org, id, input, key) {
     const range = WorkloadService_1.periodSchema.parse(input), access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
-    if (!access.manageMembers)
+    if (!access.can("reports"))
         throw new errorHandler_1.ApiError('Project manager required', 403);
     const progress = await (0, ProjectManagementService_1.report)(actor, org, id, range);
     const workload = await (0, WorkloadService_1.workloadReport)(actor, org, id, range);
@@ -27,7 +27,7 @@ async function archiveReport(actor, org, id, input, key) {
 }
 async function reportArchives(actor, org, id, archiveId) {
     const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
-    if (!access.manageMembers)
+    if (!access.can("reports"))
         throw new errorHandler_1.ApiError('Historical management report permission required', 403);
     if (archiveId) {
         const [row] = await data_source_1.AppDataSource.query('SELECT * FROM project_report_archives WHERE project_id=$1 AND id=$2', [id, archiveId]);
@@ -39,7 +39,7 @@ async function reportArchives(actor, org, id, archiveId) {
 }
 async function reportSchedule(actor, org, id, input) {
     const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
-    if (!access.manageMembers)
+    if (!access.can("reports"))
         throw new errorHandler_1.ApiError('Project manager required', 403);
     if (input === undefined) {
         const [row] = await data_source_1.AppDataSource.query('SELECT * FROM project_report_schedules WHERE project_id=$1', [id]);

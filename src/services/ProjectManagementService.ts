@@ -102,14 +102,16 @@ export async function projectDetail(userId:string, orgId:string, id:string) {
  return {project:a.project, members:members.map(x=>({id:x.id,userId:x.userId,role:x.role,user:publicUser(x.user)})),tasks:tasks.map(t=>{
   const rules=stages.find(s=>s.id===t.stageId)?.settings?.rules;
   return {...t,canTransition:a.manage || t.assigneeId===userId || !!rules?.members.includes(userId) || !!rules?.roles.includes(a.role)};
- }),stages,summary:taskSummary(tasks),loggedHours:permittedLogs.reduce((s,w)=>s+Number(w.hours),0),worklogs:permittedLogs,permissions:{manage:a.manage,manageMembers:a.manageMembers,manageCatalog:a.admin},viewerRole:a.role};
+ }),stages,summary:taskSummary(tasks),loggedHours:permittedLogs.reduce((s,w)=>s+Number(w.hours),0),worklogs:permittedLogs,permissions:{manage:a.manage,manageMembers:a.manageMembers,manageCatalog:a.admin,actions:Object.fromEntries(['tasks','workload','workflow','approvals','members','kpi','reports','documents','resources'].map(key=>[key,a.can(key)]))},viewerRole:a.role};
 }
 export async function updateMember(userId:string,orgId:string,id:string,input:unknown) {
  const data=z.object({userId:z.uuid(),role:z.nativeEnum(ProjectMemberRole)}).parse(input);
  return db.transaction(async m=>{
   await m.getRepository(Project).findOne({where:{id},lock:{mode:'pessimistic_write'}});
   const a=await projectAccess(userId,id,orgId,m);
-  if(!a.manageMembers) throw new ApiError('Membership management permission required',403);
+  if(!a.can("members")) throw new ApiError('Membership management permission required',403);
+  if(!a.manageMembers && (data.role===ProjectMemberRole.PROJECT_MANAGER || data.role===ProjectMemberRole.TEAM_LEAD))throw new ApiError('Delegated membership managers cannot assign management roles',403);
+  if(!a.manageMembers){const current=await m.findOneBy(ProjectMember,{projectId:id,userId:data.userId});if(current?.role===ProjectMemberRole.PROJECT_MANAGER||current?.role===ProjectMemberRole.TEAM_LEAD)throw new ApiError('Only project managers can change management roles',403);}
   await organizationAccess(data.userId,orgId,m);
   if(data.userId===a.project.managerId && data.role!==ProjectMemberRole.PROJECT_MANAGER) throw new ApiError('The project manager must retain their role',409);
   if(data.role===ProjectMemberRole.TEAM_LEAD) {
@@ -127,7 +129,8 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
  const data=z.object({name:z.string().trim().min(1).max(250).optional(),description:z.string().max(20000).optional(),assigneeId:z.uuid().nullable().optional(),dueDate:day.nullable().optional(),startDate:day.nullable().optional(),workload:workloadSchema.optional(),priority:z.nativeEnum(TaskPriority).optional(),stageId:z.uuid().optional(),fromStageId:z.uuid().optional(),status:z.string().trim().min(1).max(60).optional(),blocked:z.boolean().optional(),isArchived:z.boolean().optional()}).strict().parse(input);
  const stages=await visibleStages(a,userId,m);
  const existing=taskId?(await projectTasks(a,userId,m)).find(t=>t.id===taskId):undefined;
- if(!a.manage) {
+ const workloadOnly=Object.keys(data).every(k=>['workload','startDate','dueDate','assigneeId'].includes(k));
+ if(!a.manage && !a.can('tasks') && !(workloadOnly&&a.can('workload')&&existing)) {
   const source=stages.find(s=>s.id===existing?.stageId);
   const assigned=source?.settings?.rules;
   const permitted=assigned?.members.includes(userId) || assigned?.roles.includes(a.role) || existing?.assigneeId===userId;
@@ -212,7 +215,7 @@ export function overlaps(a:{startDate:string,endDate:string},b:{startDate:string
 export async function allocateResource(userId:string,orgId:string,id:string,input:unknown) {
  const data=z.object({resourceId:z.uuid(),startDate:day,endDate:day}).refine(x=>x.startDate<=x.endDate,'End date precedes start date').parse(input);
  return db.transaction(async m=>{
-  const a=await projectAccess(userId,id,orgId,m);requireManagement(a);
+  const a=await projectAccess(userId,id,orgId,m);if(!a.manage&&!a.can('resources'))throw new ApiError('Resource permission required',403);
   const r=await m.getRepository(OrganizationResource).findOne({where:{id:data.resourceId,organizationId:orgId},lock:{mode:'pessimistic_write'}});
   if(!r)throw new ApiError('Resource not found',404);
   const allocations=await m.find(ResourceAllocation,{where:{resourceId:r.id,releasedAt:IsNull()}});

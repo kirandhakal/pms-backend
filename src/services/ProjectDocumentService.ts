@@ -37,7 +37,7 @@ export async function documentList(userId:string,orgId:string,projectId:string,l
 export async function beginDocument(userId:string,orgId:string,projectId:string,input:unknown) {
  const a=await projectAccess(userId,projectId,orgId);
  const data=z.object({stageId:z.uuid().optional(),taskId:z.uuid().optional(),meetingId:z.uuid().optional(),previousVersionId:z.uuid().optional(),name:z.string().trim().min(1).max(200).refine(s=>!/[\\/\x00-\x1f]/.test(s)),size:z.number().int().positive().max(documentLimit()),library:z.boolean().default(false),roles:z.array(z.string()).max(20).default([])}).parse(input);
- if(data.library?!a.admin:!a.manage)throw new ApiError('Document management permission required',403);
+ if(data.library?!a.admin:!a.manage&&!a.can("documents"))throw new ApiError('Document management permission required',403);
  if(data.library&&(data.stageId||data.taskId||data.meetingId))throw new ApiError('Resource links require a project document',400);
  if(data.stageId&&!(await visibleStages(a,userId)).some(s=>s.id===data.stageId))throw new ApiError('Project stage not accessible',403);
  if(data.taskId&&!(await projectTasks(a,userId)).some(t=>t.id===data.taskId))throw new ApiError('Project task not accessible',403);
@@ -64,7 +64,7 @@ export async function uploadDocument(userId:string,orgId:string,id:string,body:B
  const d=await db.getRepository(ProjectDocument).createQueryBuilder('d').addSelect('d.storageKey').where('d.id=:id AND d.organizationId=:orgId',{id,orgId}).getOne();
  if(!d||d.uploaderId!==userId||d.status!=='pending'||Date.now()-d.createdAt.getTime()>86400000)throw new ApiError('Pending upload not found or expired',404);
  const a=d.projectId?await projectAccess(userId,d.projectId,orgId):await organizationAccess(userId,orgId);
- if(d.projectId)requireManagement(a as Awaited<ReturnType<typeof projectAccess>>);else if(!a.admin)throw new ApiError('Organization admin required',403);
+ if(d.projectId){const project=a as Awaited<ReturnType<typeof projectAccess>>;if(!project.manage&&!project.can("documents"))throw new ApiError("Document permission required",403);}else if(!a.admin)throw new ApiError('Organization admin required',403);
  await validateDocumentBytes(body,d.name,d.mimeType,d.size);
  const claimed=await db.getRepository(ProjectDocument).update({id,status:'pending'},{status:'uploading'});
  if(!claimed.affected)throw new ApiError('Upload already in progress',409);
@@ -77,7 +77,7 @@ export async function documentContent(userId:string,orgId:string,id:string) {
  return {document:d,object:await chatStorageService.get(d.storageKey)};
 }
 export async function linkDocument(userId:string,orgId:string,projectId:string,id:string) {
- const a=await projectAccess(userId,projectId,orgId);requireManagement(a);
+ const a=await projectAccess(userId,projectId,orgId);if(!a.manage&&!a.can("documents"))throw new ApiError("Document permission required",403);
  const d=await db.getRepository(ProjectDocument).findOneBy({id,organizationId:orgId});
  if(!d||d.projectId||!await canReadDocument(userId,orgId,d))throw new ApiError('Organization document not accessible',403);
  await db.getRepository(ProjectDocumentLink).upsert({projectId,documentId:id},['projectId','documentId']);

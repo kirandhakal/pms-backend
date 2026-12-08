@@ -24,8 +24,8 @@ export async function kpiConfig(actor:string,org:string,id:string,input?:unknown
   if(input!==undefined)await lockProject(m,id,org);
   const access=await projectAccess(actor,id,org,m);
   const [current]=await m.query('SELECT * FROM project_kpi_configs WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[id]);
-  if(input===undefined)return current??{version:0,definitions:[]};
-  if(!access.manageMembers)throw new ApiError('Project manager required',403);
+  if(input===undefined)return access.can("kpi")?(current??{version:0,definitions:[]}):{version:current?.version??0,definitions:[]};
+  if(!access.can("kpi"))throw new ApiError('Project manager required',403);
   const data=configSchema.parse(input);
   if(data.version!==(current?.version??0))throw new ApiError('KPI configuration changed. Reload before saving',409);
   const tasks=await projectTasks(access,actor,m);
@@ -70,7 +70,7 @@ export async function evaluateKpis(actor:string,org:string,id:string,input:unkno
  return db.transaction(async m=>{
   await lockProject(m,id,org);
   const access=await projectAccess(actor,id,org,m);
-  if(!access.manageMembers)throw new ApiError('Project manager required',403);
+  if(!access.can("kpi"))throw new ApiError('Project manager required',403);
   const [config]=await m.query('SELECT * FROM project_kpi_configs WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[id]);
   if(!config)throw new ApiError('Configure KPIs before evaluating',409);
   const [member]=data.userId?await m.query('SELECT role FROM project_members WHERE "projectId"=$1 AND "userId"=$2',[id,data.userId]):[];
@@ -85,15 +85,15 @@ export async function evaluateKpis(actor:string,org:string,id:string,input:unkno
 }
 export async function kpiHistory(actor:string,org:string,id:string){
  const access=await projectAccess(actor,id,org);
- const rows=await db.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND ($2 OR subject_id=$3) ORDER BY created_at DESC LIMIT 100',[id,access.manageMembers,actor]);
+ const rows=await db.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND ($2 OR subject_id=$3) ORDER BY created_at DESC LIMIT 100',[id,access.can("kpi"),actor]);
  // Evidence may contain restricted stage records; own scores expose only the calculation, not task IDs.
- if(!access.manageMembers)for(const row of rows)row.result.metrics=row.result.metrics.map(({evidence,excludedTaskIds,...metric}:Record<string,unknown>)=>metric);
+ if(!access.can("kpi"))for(const row of rows)row.result.metrics=row.result.metrics.map(({evidence,excludedTaskIds,...metric}:Record<string,unknown>)=>metric);
  return rows;
 }
 export async function correction(actor:string,org:string,id:string,input:unknown){
  const data=z.object({evaluationId:z.uuid(),message:z.string().trim().min(1).max(4000)}).strict().parse(input);
  const access=await projectAccess(actor,id,org);
- const [evaluation]=await db.query('SELECT id FROM project_kpi_evaluations WHERE id=$1 AND project_id=$2 AND ($3 OR subject_id=$4)',[data.evaluationId,id,access.manageMembers,actor]);
+ const [evaluation]=await db.query('SELECT id FROM project_kpi_evaluations WHERE id=$1 AND project_id=$2 AND ($3 OR subject_id=$4)',[data.evaluationId,id,access.can("kpi"),actor]);
  if(!evaluation)throw new ApiError('Evaluation not found',404);
  const [saved]=await db.query('INSERT INTO project_kpi_corrections(evaluation_id,actor,message) VALUES($1,$2,$3) RETURNING *',[data.evaluationId,actor,data.message]);return saved;
 }

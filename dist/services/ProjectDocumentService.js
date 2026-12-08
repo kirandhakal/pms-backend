@@ -63,7 +63,7 @@ async function documentList(userId, orgId, projectId, library) {
 async function beginDocument(userId, orgId, projectId, input) {
     const a = await (0, ProjectAccess_1.projectAccess)(userId, projectId, orgId);
     const data = zod_1.z.object({ stageId: zod_1.z.uuid().optional(), taskId: zod_1.z.uuid().optional(), meetingId: zod_1.z.uuid().optional(), previousVersionId: zod_1.z.uuid().optional(), name: zod_1.z.string().trim().min(1).max(200).refine(s => !/[\\/\x00-\x1f]/.test(s)), size: zod_1.z.number().int().positive().max((0, exports.documentLimit)()), library: zod_1.z.boolean().default(false), roles: zod_1.z.array(zod_1.z.string()).max(20).default([]) }).parse(input);
-    if (data.library ? !a.admin : !a.manage)
+    if (data.library ? !a.admin : !a.manage && !a.can("documents"))
         throw new errorHandler_1.ApiError('Document management permission required', 403);
     if (data.library && (data.stageId || data.taskId || data.meetingId))
         throw new errorHandler_1.ApiError('Resource links require a project document', 400);
@@ -121,8 +121,11 @@ async function uploadDocument(userId, orgId, id, body) {
     if (!d || d.uploaderId !== userId || d.status !== 'pending' || Date.now() - d.createdAt.getTime() > 86400000)
         throw new errorHandler_1.ApiError('Pending upload not found or expired', 404);
     const a = d.projectId ? await (0, ProjectAccess_1.projectAccess)(userId, d.projectId, orgId) : await (0, ProjectAccess_1.organizationAccess)(userId, orgId);
-    if (d.projectId)
-        (0, ProjectAccess_1.requireManagement)(a);
+    if (d.projectId) {
+        const project = a;
+        if (!project.manage && !project.can("documents"))
+            throw new errorHandler_1.ApiError("Document permission required", 403);
+    }
     else if (!a.admin)
         throw new errorHandler_1.ApiError('Organization admin required', 403);
     await validateDocumentBytes(body, d.name, d.mimeType, d.size);
@@ -147,7 +150,8 @@ async function documentContent(userId, orgId, id) {
 }
 async function linkDocument(userId, orgId, projectId, id) {
     const a = await (0, ProjectAccess_1.projectAccess)(userId, projectId, orgId);
-    (0, ProjectAccess_1.requireManagement)(a);
+    if (!a.manage && !a.can("documents"))
+        throw new errorHandler_1.ApiError("Document permission required", 403);
     const d = await data_source_1.AppDataSource.getRepository(ProjectAssets_1.ProjectDocument).findOneBy({ id, organizationId: orgId });
     if (!d || d.projectId || !await canReadDocument(userId, orgId, d))
         throw new errorHandler_1.ApiError('Organization document not accessible', 403);

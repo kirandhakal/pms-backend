@@ -34,8 +34,8 @@ async function kpiConfig(actor, org, id, input) {
         const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org, m);
         const [current] = await m.query('SELECT * FROM project_kpi_configs WHERE project_id=$1 ORDER BY version DESC LIMIT 1', [id]);
         if (input === undefined)
-            return current ?? { version: 0, definitions: [] };
-        if (!access.manageMembers)
+            return access.can("kpi") ? (current ?? { version: 0, definitions: [] }) : { version: current?.version ?? 0, definitions: [] };
+        if (!access.can("kpi"))
             throw new errorHandler_1.ApiError('Project manager required', 403);
         const data = configSchema.parse(input);
         if (data.version !== (current?.version ?? 0))
@@ -104,7 +104,7 @@ async function evaluateKpis(actor, org, id, input) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         await (0, ProjectWorkflow_1.lockProject)(m, id, org);
         const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org, m);
-        if (!access.manageMembers)
+        if (!access.can("kpi"))
             throw new errorHandler_1.ApiError('Project manager required', 403);
         const [config] = await m.query('SELECT * FROM project_kpi_configs WHERE project_id=$1 ORDER BY version DESC LIMIT 1', [id]);
         if (!config)
@@ -123,9 +123,9 @@ async function evaluateKpis(actor, org, id, input) {
 }
 async function kpiHistory(actor, org, id) {
     const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
-    const rows = await data_source_1.AppDataSource.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND ($2 OR subject_id=$3) ORDER BY created_at DESC LIMIT 100', [id, access.manageMembers, actor]);
+    const rows = await data_source_1.AppDataSource.query('SELECT * FROM project_kpi_evaluations WHERE project_id=$1 AND ($2 OR subject_id=$3) ORDER BY created_at DESC LIMIT 100', [id, access.can("kpi"), actor]);
     // Evidence may contain restricted stage records; own scores expose only the calculation, not task IDs.
-    if (!access.manageMembers)
+    if (!access.can("kpi"))
         for (const row of rows)
             row.result.metrics = row.result.metrics.map(({ evidence, excludedTaskIds, ...metric }) => metric);
     return rows;
@@ -133,7 +133,7 @@ async function kpiHistory(actor, org, id) {
 async function correction(actor, org, id, input) {
     const data = zod_1.z.object({ evaluationId: zod_1.z.uuid(), message: zod_1.z.string().trim().min(1).max(4000) }).strict().parse(input);
     const access = await (0, ProjectAccess_1.projectAccess)(actor, id, org);
-    const [evaluation] = await data_source_1.AppDataSource.query('SELECT id FROM project_kpi_evaluations WHERE id=$1 AND project_id=$2 AND ($3 OR subject_id=$4)', [data.evaluationId, id, access.manageMembers, actor]);
+    const [evaluation] = await data_source_1.AppDataSource.query('SELECT id FROM project_kpi_evaluations WHERE id=$1 AND project_id=$2 AND ($3 OR subject_id=$4)', [data.evaluationId, id, access.can("kpi"), actor]);
     if (!evaluation)
         throw new errorHandler_1.ApiError('Evaluation not found', 404);
     const [saved] = await data_source_1.AppDataSource.query('INSERT INTO project_kpi_corrections(evaluation_id,actor,message) VALUES($1,$2,$3) RETURNING *', [data.evaluationId, actor, data.message]);
