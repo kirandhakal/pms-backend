@@ -93,7 +93,7 @@ export async function updateMember(userId:string,orgId:string,id:string,input:un
 }
 export async function saveTask(userId:string,orgId:string,id:string,taskId:string|undefined,input:unknown) {
  const a=await projectAccess(userId,id,orgId); requireManagement(a);
- const data=z.object({name:z.string().trim().min(1).max(250).optional(),description:z.string().max(20000).optional(),assigneeId:z.uuid().nullable().optional(),dueDate:day.nullable().optional(),priority:z.nativeEnum(TaskPriority).optional(),stageId:z.uuid().optional(),isArchived:z.boolean().optional()}).parse(input);
+ const data=z.object({name:z.string().trim().min(1).max(250).optional(),description:z.string().max(20000).optional(),assigneeId:z.uuid().nullable().optional(),dueDate:day.nullable().optional(),priority:z.nativeEnum(TaskPriority).optional(),stageId:z.uuid().optional(),blocked:z.boolean().optional(),isArchived:z.boolean().optional()}).parse(input);
  const stages=await visibleStages(a,userId);
  const existing=taskId?(await projectTasks(a,userId)).find(t=>t.id===taskId):undefined;
  if(taskId && !existing) throw new ApiError('Task not found',404);
@@ -108,6 +108,7 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
   await workflowEngine.transitionTask(existing.id,data.stageId,userId);
  }
  const task=existing?await db.getRepository(Task).findOneByOrFail({id:existing.id}):db.getRepository(Task).create({projectId:id,teamId:orgId,workflowId:a.project.workflowId,createdById:userId,stageId:stages.find(s=>s.isDefault)?.id});
+ if(data.blocked!==undefined) task.metadata={...task.metadata,blocked:data.blocked};
  if(data.name!==undefined) task.name=data.name;
  if(data.description!==undefined) task.description=data.description;
  if(data.priority!==undefined) task.priority=data.priority;

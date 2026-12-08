@@ -20,6 +20,7 @@ export enum TaskPriority {
 }
 
 export interface TaskMetadata {
+    blocked?: boolean;
     labels?: string[];
     customFields?: Record<string, any>;
     attachments?: Array<{

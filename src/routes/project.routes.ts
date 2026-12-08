@@ -1,5 +1,5 @@
 import { AppDataSource as db } from "../config/data-source";
-import { iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
+import { flowReport, iterations, updateIteration, planningOptions, planningReport } from "../services/ProjectPlanning";
 import express, { Router, Response, NextFunction } from 'express';
 import { pipeline } from 'stream/promises';
 import { Readable } from 'stream';
@@ -44,6 +44,7 @@ router.post('/:id/stages/:stageId/approve',wrap(async(req,res)=>{
  if(!saved.length) throw new ApiError("Approval stage not found",404);
  res.json({message:"Phase approved"});
 }));
+router.get('/:id/flow',wrap(async(req,res)=>res.json(await flowReport(req.user!.id,org(req),id(req)))));
 router.get('/:id/iterations',wrap(async(req,res)=>res.json(await iterations(req.user!.id,org(req),id(req)))));
 router.post('/:id/iterations',wrap(async(req,res)=>{await updateIteration(req.user!.id,org(req),id(req),req.body);res.json({message:"Saved"});}));
 router.get('/:id/planning-report',wrap(async(req,res)=>res.json(await planningReport(req.user!.id,org(req),id(req)))));

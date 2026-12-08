@@ -6,6 +6,7 @@ exports.savePlan = savePlan;
 exports.planningReport = planningReport;
 exports.iterations = iterations;
 exports.updateIteration = updateIteration;
+exports.flowReport = flowReport;
 const zod_1 = require("zod");
 const data_source_1 = require("../config/data-source");
 const errorHandler_1 = require("../middlewares/errorHandler");
@@ -15,7 +16,7 @@ const WorkflowStage_1 = require("../entities/WorkflowStage");
 const note = zod_1.z.string().trim().max(4000).default("");
 const label = zod_1.z.string().trim().min(1).max(100);
 const method = zod_1.z.enum(["agile", "scrum", "waterfall", "kanban", "hybrid", "custom"]);
-const stage = zod_1.z.object({ name: label, method: method.optional(), wipLimit: zod_1.z.number().int().positive().max(9999).optional(), approval: zod_1.z.boolean().default(false) });
+const stage = zod_1.z.object({ name: label, plannedEnd: zod_1.z.iso.date().optional(), deliverable: note, method: method.optional(), wipLimit: zod_1.z.number().int().positive().max(9999).optional(), approval: zod_1.z.boolean().default(false) });
 exports.planSchema = zod_1.z.object({
     methodology: method, code: zod_1.z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/).transform(s => s.toUpperCase()),
     objectives: note, deliverables: note, priority: zod_1.z.enum(["low", "normal", "high", "urgent"]).default("normal"),
@@ -146,4 +147,18 @@ async function updateIteration(user, org, id, input) {
             throw new errorHandler_1.ApiError("Project task not found", 404);
         await m.query("INSERT INTO iteration_tasks VALUES($1,$2,$3) ON CONFLICT(iteration_id,task_id) DO UPDATE SET points=excluded.points", [data.iteration, data.task, data.points]);
     });
+}
+async function flowReport(user, org, id) {
+    const access = await (0, ProjectAccess_1.projectAccess)(user, id, org);
+    if (!access.manage)
+        throw new errorHandler_1.ApiError("Management access required", 403);
+    const [metrics] = await data_source_1.AppDataSource.query(`WITH completed AS (
+        SELECT t.id,t."createdAt",t."completedAt",
+            (SELECT min(a."createdAt") FROM task_activities a JOIN workflow_stages s ON s.id::text=a.details->>'toStageId'
+             WHERE a."taskId"=t.id AND NOT s."isFinal" AND NOT s."isDefault") AS started
+        FROM tasks t WHERE t."projectId"=$1 AND NOT t."isArchived" AND t.status='Done' AND t."completedAt" >= now()-interval '30 days')
+        SELECT count(*)::integer AS throughput,avg(extract(epoch FROM ("completedAt"-"createdAt"))/86400)::float AS lead,
+        avg(extract(epoch FROM ("completedAt"-started))/86400) FILTER(WHERE started<="completedAt")::float AS cycle FROM completed`, [id]);
+    const blocked = await data_source_1.AppDataSource.query(`SELECT id,name FROM tasks WHERE "projectId"=$1 AND NOT "isArchived" AND metadata->>'blocked'='true' ORDER BY name`, [id]);
+    return { ...metrics, blocked };
 }

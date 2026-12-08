@@ -89,6 +89,7 @@ router.post('/:id/stages/:stageId/approve', wrap(async (req, res) => {
         throw new errorHandler_1.ApiError("Approval stage not found", 404);
     res.json({ message: "Phase approved" });
 }));
+router.get('/:id/flow', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.flowReport)(req.user.id, org(req), id(req)))));
 router.get('/:id/iterations', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.iterations)(req.user.id, org(req), id(req)))));
 router.post('/:id/iterations', wrap(async (req, res) => { await (0, ProjectPlanning_1.updateIteration)(req.user.id, org(req), id(req), req.body); res.json({ message: "Saved" }); }));
 router.get('/:id/planning-report', wrap(async (req, res) => res.json(await (0, ProjectPlanning_1.planningReport)(req.user.id, org(req), id(req)))));

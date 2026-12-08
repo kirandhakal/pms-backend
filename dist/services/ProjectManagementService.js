@@ -123,7 +123,7 @@ async function updateMember(userId, orgId, id, input) {
 async function saveTask(userId, orgId, id, taskId, input) {
     const a = await (0, ProjectAccess_1.projectAccess)(userId, id, orgId);
     (0, ProjectAccess_1.requireManagement)(a);
-    const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(250).optional(), description: zod_1.z.string().max(20000).optional(), assigneeId: zod_1.z.uuid().nullable().optional(), dueDate: exports.day.nullable().optional(), priority: zod_1.z.nativeEnum(Task_1.TaskPriority).optional(), stageId: zod_1.z.uuid().optional(), isArchived: zod_1.z.boolean().optional() }).parse(input);
+    const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(250).optional(), description: zod_1.z.string().max(20000).optional(), assigneeId: zod_1.z.uuid().nullable().optional(), dueDate: exports.day.nullable().optional(), priority: zod_1.z.nativeEnum(Task_1.TaskPriority).optional(), stageId: zod_1.z.uuid().optional(), blocked: zod_1.z.boolean().optional(), isArchived: zod_1.z.boolean().optional() }).parse(input);
     const stages = await (0, ProjectAccess_1.visibleStages)(a, userId);
     const existing = taskId ? (await (0, ProjectAccess_1.projectTasks)(a, userId)).find(t => t.id === taskId) : undefined;
     if (taskId && !existing)
@@ -143,6 +143,8 @@ async function saveTask(userId, orgId, id, taskId, input) {
         await WorkflowEngine_1.workflowEngine.transitionTask(existing.id, data.stageId, userId);
     }
     const task = existing ? await data_source_1.AppDataSource.getRepository(Task_1.Task).findOneByOrFail({ id: existing.id }) : data_source_1.AppDataSource.getRepository(Task_1.Task).create({ projectId: id, teamId: orgId, workflowId: a.project.workflowId, createdById: userId, stageId: stages.find(s => s.isDefault)?.id });
+    if (data.blocked !== undefined)
+        task.metadata = { ...task.metadata, blocked: data.blocked };
     if (data.name !== undefined)
         task.name = data.name;
     if (data.description !== undefined)
