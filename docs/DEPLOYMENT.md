@@ -59,3 +59,13 @@ this command every minute using your deployment scheduler. Each run processes up
  duplicate snapshots on retries. Inspect `last_error` in `project_report_jobs`
  and `project_report_schedules` when reports stop appearing. The API process does
  not start this worker automatically.
+
+### Repair a missing API rate-limit store
+
+If `/api/contact` or another API endpoint reports `relation "api_rate_limits"
+does not exist`, run `npm run repair:rate-limits` from the backend directory with
+that deployment's database environment. This creates only the missing store and
+its expiry index; it does not synchronize other tables or remove existing limits.
+Normal migration deployments also include `RateLimitStore1798200000000`.
+Keep the contact router before unscoped authenticated routers: submissions are
+public, while listing and updating submissions retain their admin checks.
