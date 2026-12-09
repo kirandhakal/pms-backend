@@ -10,7 +10,7 @@ async function projectCalendar(actor, org, id) {
         (0, ProjectAccess_1.projectTasks)(access, actor), (0, ProjectAccess_1.visibleStages)(access, actor),
         data_source_1.AppDataSource.manager.find(Meeting_1.Meeting, { where: { projectId: id, organizationId: org }, relations: ['participants'] }),
         data_source_1.AppDataSource.query('SELECT id,name,starts::text,ends::text FROM project_iterations WHERE project_id=$1', [id]),
-        access.manageMembers ? data_source_1.AppDataSource.query('SELECT id,next_run::text FROM project_report_schedules WHERE project_id=$1 AND enabled', [id]) : Promise.resolve([])
+        access.can('reports') ? data_source_1.AppDataSource.query('SELECT id,next_run::text FROM project_report_schedules WHERE project_id=$1 AND enabled', [id]) : Promise.resolve([])
     ]);
     const events = [];
     const add = (key, name, date, kind) => { if (date)

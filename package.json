@@ -17,6 +17,7 @@
     "cleanup:chat-attachments": "node dist/scripts/cleanup-chat-attachments.js",
     "test:projects": "npm run build && node --test tests/projects.test.cjs",
     "cleanup:project-documents": "node dist/scripts/cleanup-project-documents.js",
+    "reports:generate": "node dist/scripts/generate-scheduled-reports.js",
     "test:password-recovery": "npm run build && node --test tests/password-recovery.test.cjs"
   },
   "keywords": [],

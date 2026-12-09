@@ -49,3 +49,13 @@ curl --fail http://127.0.0.1:3001/health/ready
 For application rollback, select a previous published SHA and repeat pull/up without migration:run, only after verifying database compatibility. Failed health checks fail CI but do not automatically undo schema or application changes. This single-container deployment has brief downtime; migrations must be compatible with the previous running version. Restore a database backup when schema rollback is required.
 
 The existing docker-compose.yml remains the local development stack. Production uses docker-compose.prod.yml and an external PostgreSQL service.
+
+### Scheduled and event reports
+
+After building the backend and applying migrations, run `npm run reports:generate`
+from the backend directory with the application's database environment. Schedule
+this command every minute using your deployment scheduler. Each run processes up
+ to 20 pending event jobs and 20 due schedules; stored deduplication keys prevent
+ duplicate snapshots on retries. Inspect `last_error` in `project_report_jobs`
+ and `project_report_schedules` when reports stop appearing. The API process does
+ not start this worker automatically.

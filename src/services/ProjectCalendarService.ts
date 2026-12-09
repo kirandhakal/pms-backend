@@ -7,7 +7,7 @@ export async function projectCalendar(actor:string,org:string,id:string){
   projectTasks(access,actor),visibleStages(access,actor),
   db.manager.find(Meeting,{where:{projectId:id,organizationId:org},relations:['participants']}),
   db.query('SELECT id,name,starts::text,ends::text FROM project_iterations WHERE project_id=$1',[id]),
-  access.manageMembers?db.query('SELECT id,next_run::text FROM project_report_schedules WHERE project_id=$1 AND enabled',[id]):Promise.resolve([])
+  access.can('reports')?db.query('SELECT id,next_run::text FROM project_report_schedules WHERE project_id=$1 AND enabled',[id]):Promise.resolve([])
  ]);
  const events:{id:string;name:string;day:string;kind:string}[]=[];
  const add=(key:string,name:string,date:Date|string|null|undefined,kind:string)=>{if(date)events.push({id:key,name,day:new Date(date).toISOString().slice(0,10),kind});};
