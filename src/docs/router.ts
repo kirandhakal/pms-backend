@@ -28,6 +28,6 @@ for (const path of ['/projects/capacity','/projects/{id}/workload','/projects/{i
 specification.paths['/projects/documents/{documentId}/content'].put.requestBody = {required:true,content:{'application/octet-stream':{schema:{type:'string',format:'binary'}}}};
 export const docsRouter = express.Router();
 docsRouter.get('/openapi.json', (_req,res) => res.json(specification));
-docsRouter.get('/swagger-init.js', (_req,res) => res.type('application/javascript').send('window.onload=()=>SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",persistAuthorization:false,validatorUrl:null});'));
+docsRouter.get('/swagger-init.js', (_req,res) => res.type('application/javascript').send('window.onload=()=>window.ui=SwaggerUIBundle({url:"./openapi.json",dom_id:"#swagger-ui",filter:true,persistAuthorization:false,validatorUrl:null});'));
 docsRouter.get('/', (_req,res) => res.type('html').send('<!doctype html><html><head><meta charset="utf-8"><title>WorkMitra API</title><link rel="stylesheet" href="./swagger-ui.css"></head><body><div id="swagger-ui"></div><script src="./swagger-ui-bundle.js"></script><script src="./swagger-init.js"></script></body></html>'));
 docsRouter.use(express.static(require('swagger-ui-dist').getAbsoluteFSPath(), {index:false}));
