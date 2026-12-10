@@ -1,3 +1,4 @@
+import { docsRouter } from "./docs/router";
 import {runReportSchedules} from "./services/ReportArchiveService";
 import { rateLimit } from './middlewares/rateLimit';
 import "reflect-metadata";
@@ -30,6 +31,9 @@ app.get("/health/ready", async (_req, res) => {
         res.status(503).json({ status: "unavailable" });
     }
 });
+
+app.get(/^\/api\/docs$/, (_req, res) => res.redirect(308, "/api/docs/"));
+app.use("/api/docs/", docsRouter);
 
 app.use("/api", rateLimit("api-ip", 300, 60), routes);
 app.use(notFoundHandler);

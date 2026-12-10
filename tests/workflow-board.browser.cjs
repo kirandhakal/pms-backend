@@ -14,7 +14,7 @@ test("manager publishes a stage and finds the project task on the workflow board
   const origin=process.env.WORKFLOW_BROWSER_URL;
   db.setOptions({url:process.env.TEST_DATABASE_URL,synchronize:false});
   await db.initialize();
-  let server,browser;
+  let server,browser,page;
   try {
     await db.runMigrations();
     const org={id:randomUUID(),name:"Museum"};
@@ -30,7 +30,7 @@ test("manager publishes a stage and finds the project task on the workflow board
     const context=await browser.newContext();
     await context.addCookies([{name:"auth-session",value:"1",url:origin}]);
     await context.addInitScript(token=>localStorage.setItem("accessToken",token),token);
-    const page=await context.newPage();page.setDefaultTimeout(30000);
+    page=await context.newPage();page.setDefaultTimeout(30000);
     await page.route("**/api/**",async route=>{
       const url=new URL(route.request().url());
       if(url.pathname.startsWith("/api/projects")) {
@@ -61,6 +61,7 @@ test("manager publishes a stage and finds the project task on the workflow board
     const [stored]=await db.query("SELECT config FROM project_workflow_versions WHERE project_id=$1 AND version=1",[project.id]);
     assert.equal(stored.config.at(-1).name,"Conservation");
   }finally{
+    await page?.unrouteAll({behavior:"wait"});
     await browser?.close();if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await db.destroy();
   }

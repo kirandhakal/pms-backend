@@ -5,7 +5,7 @@
   "scripts": {
     "repair:rate-limits": "npm run build && node dist/scripts/repair-rate-limit-store.js",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
-    "build": "tsc",
+    "build": "npm run docs:generate && tsc",
     "start": "node dist/index.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "seed:permissions": "ts-node src/seeds/seedPermissions.ts",
@@ -19,7 +19,8 @@
     "test:projects": "npm run build && node --test tests/projects.test.cjs",
     "cleanup:project-documents": "node dist/scripts/cleanup-project-documents.js",
     "reports:generate": "node dist/scripts/generate-scheduled-reports.js",
-    "test:password-recovery": "npm run build && node --test tests/password-recovery.test.cjs"
+    "test:password-recovery": "npm run build && node --test tests/password-recovery.test.cjs",
+    "docs:generate": "node scripts/generate-openapi.cjs"
   },
   "keywords": [],
   "author": "",

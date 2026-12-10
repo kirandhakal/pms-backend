@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const router_1 = require("./docs/router");
 const ReportArchiveService_1 = require("./services/ReportArchiveService");
 const rateLimit_1 = require("./middlewares/rateLimit");
 require("reflect-metadata");
@@ -32,6 +33,8 @@ app.get("/health/ready", async (_req, res) => {
         res.status(503).json({ status: "unavailable" });
     }
 });
+app.get(/^\/api\/docs$/, (_req, res) => res.redirect(308, "/api/docs/"));
+app.use("/api/docs/", router_1.docsRouter);
 app.use("/api", (0, rateLimit_1.rateLimit)("api-ip", 300, 60), routes_1.default);
 app.use(errorHandler_1.notFoundHandler);
 app.use(errorHandler_1.errorHandler);

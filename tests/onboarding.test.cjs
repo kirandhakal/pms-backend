@@ -1,4 +1,4 @@
-// TEST_DATABASE_URL must point to an empty disposable PostgreSQL database.
+// TEST_DATABASE_URL must point to a disposable PostgreSQL database.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -12,7 +12,9 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
   let server;
   try {
     await db.runMigrations();
-    const accounts=await db.query("INSERT INTO users(name,email,password) VALUES ('Owner','owner@fixture.test','fixture'),('Member','member@fixture.test','fixture') RETURNING id");
+    const suffix=require('node:crypto').randomUUID();
+    const slug='studio-'+suffix;
+    const accounts=await db.query("INSERT INTO users(name,email,password) VALUES ('Owner',$1,'fixture'),('Member',$2,'fixture') RETURNING id",['owner-'+suffix+'@fixture.test','member-'+suffix+'@fixture.test']);
     const [owner,member]=accounts.map(u=>u.id);
     const app=express();app.use(express.json());
     app.use((req,_res,next)=>{req.user={id:req.get('test-user')};next();});
@@ -22,8 +24,8 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
       const res=await fetch('http://127.0.0.1:'+server.address().port+path,{method,headers:{'test-user':user,'Content-Type':'application/json'},body:body && JSON.stringify(body)});
       const data=await res.json();assert.equal(res.status,status,JSON.stringify(data));return data;
     }
-    const org=await request(owner,'POST','/',{name:'Studio',slug:'studio'},201);
-    await request(owner,'POST','/',{name:'Another',slug:'studio'},409);
+    const org=await request(owner,'POST','/',{name:'Studio',slug},201);
+    await request(owner,'POST','/',{name:'Another',slug},409);
     const path='/'+org.id+'/setup';
     await request(member,'GET',path,undefined,403);
     const setup=await request(owner,'GET',path);
@@ -37,7 +39,7 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     const invitation=await request(owner,'POST',path+'/invitations',{},201);
     assert.ok(new URL(invitation.inviteUrl).searchParams.get('token'));
     const {OrganizationService}=require('../dist/services/OrganizationServiceClean');
-    const [invitee]=await db.query("INSERT INTO users(name,email,password) VALUES ('Invitee','invitee@fixture.test','fixture') RETURNING id");
+    const [invitee]=await db.query("INSERT INTO users(name,email,password) VALUES ('Invitee',$1,'fixture') RETURNING id",['invitee-'+suffix+'@fixture.test']);
     const researcher=(await request(owner,'GET',path)).roles.find(role=>role.name==='Researcher');
     const customInvitation=await request(owner,'POST',path+'/invitations',{roleId:researcher.id},201);
     const token=new URL(customInvitation.inviteUrl).searchParams.get('token');
@@ -48,7 +50,7 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     await request(owner,'POST',path+'/requests/'+member,{approve:true});
     assert.equal((await request(owner,'GET',path)).members.length,3);
     await request(member,'GET',path,undefined,403);
-    await request(owner,'PUT',path+'/profile',{name:'Studio',slug:'studio',policy:'invitation'});
+    await request(owner,'PUT',path+'/profile',{name:'Studio',slug,policy:'invitation'});
     await request(member,'POST','/join-requests',{code:setup.profile.code},404);
   } finally {if(server)server.close();await db.destroy();}
 });
