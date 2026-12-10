@@ -3,9 +3,9 @@ const { AppDataSource } = require('../dist/config/data-source');
 const { User } = require('../dist/entities/User');
 const { notifyUser } = require('../dist/services/NotificationService');
 (async () => {
- const original = AppDataSource.getRepository;
+ const original = AppDataSource.manager.getRepository;
  let preferences = {}, delivered = [];
- AppDataSource.getRepository = entity => entity === User ? { findOneBy: async () => ({ preferences }) } : { create: x => x, save: async x => { delivered.push(x); return x; } };
+ AppDataSource.manager.getRepository = entity => entity === User ? { findOneBy: async () => ({ preferences }) } : { create: x => x, save: async x => { delivered.push(x); return x; } };
  try {
   await notifyUser('recipient', 'custom.deploy', 'Deployment', 'Done');
   assert.equal(delivered.length, 1);
@@ -22,5 +22,5 @@ const { notifyUser } = require('../dist/services/NotificationService');
   await notifyUser('recipient', 'custom.deploy', 'Deployment', 'Done');
   assert.equal(delivered.length, 3);
   console.log('Notification delivery and preference checks passed');
- } finally { AppDataSource.getRepository = original; }
+ } finally { AppDataSource.manager.getRepository = original; }
 })().catch(error => { console.error(error); process.exitCode = 1; });

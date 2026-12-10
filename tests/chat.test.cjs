@@ -31,7 +31,7 @@ test('private channel requires explicit membership even within a team',async()=>
 });
 test('project discussion rejects outsiders and permits project managers',async()=>{
  const {Team}=require('../dist/entities/Team');
- const m={findOne:async()=>({id:b,isActive:true,team:{id:'org'}}),findOneBy:async entity=>entity===Project?{id:b,teamId:'org',managerId:b}:entity===Team?{id:'org'}:null};
+ const m={query:async()=>[],findOne:async()=>({id:b,isActive:true,team:{id:'org'}}),findOneBy:async entity=>entity===Project?{id:b,teamId:'org',managerId:b}:entity===Team?{id:'org'}:null};
  await assert.rejects(access(a,{kind:'project',id:b},m),e=>e.statusCode===403);
  await access(b,{kind:'project',id:b},m);
 });
