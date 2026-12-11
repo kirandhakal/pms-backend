@@ -36,7 +36,7 @@ class PermissionService {
         const normalizedRole = (0, access_1.normalizeRole)(user.legacyRole ?? user.role?.name ?? User_1.UserRole.GUEST);
         const roleKey = normalizedRole;
         const defaults = access_1.DEFAULT_ROLE_PERMISSIONS[roleKey] ?? [];
-        const explicit = await this.getExplicitPermissions(user.id, user.team?.id);
+        const explicit = user.team?.id ? await this.getExplicitPermissions(user.id, user.team.id) : [];
         const permissions = new Set([...defaults, ...explicit]);
         if (normalizedRole === User_1.UserRole.SUDO_ADMIN || normalizedRole === User_1.UserRole.SUPER_ADMIN) {
             Object.values(access_1.PermissionKey).forEach((permission) => permissions.add(permission));

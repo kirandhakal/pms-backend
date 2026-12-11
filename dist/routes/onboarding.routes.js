@@ -1,5 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const Task_1 = require("../entities/Task");
+const TaskActivity_1 = require("../entities/TaskActivity");
 const OrganizationGrants_1 = require("../services/OrganizationGrants");
 const OrganizationWorkload_1 = require("../services/OrganizationWorkload");
 const EmploymentService_1 = require("../services/EmploymentService");
@@ -54,6 +56,8 @@ router.post("/", (0, validate_1.validateBody)(creation), async (req, res) => {
         await m.insert(Team_1.Team, { id, name, createdById: req.user.id });
         const organization = await m.save(Organization_1.Organization, { id, name, slug: slug ?? ((name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "org") + "-" + id.slice(0, 8)), description, settings: { branding: { logo: details.logo } }, ownerId: req.user.id });
         await m.insert(UserOrganization_1.UserOrganization, { organizationId: id, userId: req.user.id, role: UserOrganization_1.OrgMemberRole.OWNER });
+        await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+            VALUES($1,$2,$2,'enrollment','Organization created',now(),'applied','{}')`, [id, req.user.id]);
         await m.query("INSERT INTO organization_profiles(org_id,code,policy,details) VALUES($1,$2,$3,$4)", [id, (0, crypto_1.randomBytes)(6).toString("hex").toUpperCase(), policy, details]);
         for (const { creatorHead, ...department } of departments) {
             await (0, DepartmentService_1.saveDepartment)(m, id, { ...department, managerId: creatorHead ? req.user.id : null });
@@ -107,6 +111,7 @@ router.use("/:orgId/setup", async (req, res, next) => {
     if (!setupPermissions.some(key => res.locals.can(key)))
         throw new errorHandler_1.ApiError("Organization permission required", 403);
     res.locals.owner = membership.role === UserOrganization_1.OrgMemberRole.OWNER;
+    res.set("Cache-Control", "private, no-store");
     next();
 });
 router.get("/:orgId/setup", async (req, res) => {
@@ -165,13 +170,19 @@ router.post("/:orgId/setup/departments/:id/archive", requireSetup(access_1.Permi
         if (replacementId === id.data || (replacementId && !await m.existsBy(Department_1.Department, { id: replacementId, organizationId: org, isActive: true }))) {
             throw new errorHandler_1.ApiError("Choose a different active department", 400);
         }
-        if (preview.children.length || preview.tasks.some((task) => task.status !== "Done")) {
-            throw new errorHandler_1.ApiError("Move active child departments and open tasks before archiving", 409);
-        }
-        if (!replacementId && (preview.members.length || preview.teams.length)) {
-            throw new errorHandler_1.ApiError("Choose a replacement department for members and teams", 409);
+        if (preview.children.length)
+            throw new errorHandler_1.ApiError("Move active child departments before archiving", 409);
+        const openTasks = preview.tasks.filter((task) => task.status !== "Done");
+        if (!replacementId && (preview.members.length || preview.teams.length || openTasks.length)) {
+            throw new errorHandler_1.ApiError("Choose a replacement department for members, teams, and open tasks", 409);
         }
         if (replacementId) {
+            for (const task of openTasks) {
+                const updated = await m.update(Task_1.Task, { id: task.id, departmentId: id.data }, { departmentId: replacementId });
+                if (updated.affected)
+                    await m.save(TaskActivity_1.TaskActivity, { taskId: task.id, userId: req.user.id, type: TaskActivity_1.TaskActivityType.UPDATED,
+                        description: "Department archived", details: { fieldName: "departmentId", oldValue: id.data, newValue: replacementId } });
+            }
             await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,previous,changes)
                 SELECT $1,"userId",$4,'transfer','Department archived',now(),'applied',
                 jsonb_build_object('primaryDepartmentId',$2::uuid),jsonb_build_object('primaryDepartmentId',$3::uuid)

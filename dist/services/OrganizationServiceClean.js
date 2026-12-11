@@ -349,24 +349,16 @@ class OrganizationService {
         return savedUser;
     }
     async updateMemberRole(actorId, teamId, memberId, role) {
-        const actor = await this.ensureMemberManager(actorId, teamId);
+        await this.ensureMemberManager(actorId, teamId);
         await this.assertRoleAssignment(actorId, teamId, role);
-        if ((await (0, ProjectAccess_1.organizationAccess)(actorId, teamId)).role !== "OWNER")
-            throw new Error("Organization owner permission required");
-        const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
-        if (!member || member.team?.id !== teamId)
+        if (![User_1.UserRole.ADMIN, User_1.UserRole.MEMBER, User_1.UserRole.GUEST].includes(role))
+            throw new Error("Choose an organization application role");
+        const member = await this.userRepo.findOneBy({ id: memberId });
+        if (!member)
             throw new Error("Member not found in organization");
-        if ([User_1.UserRole.SUDO_ADMIN, User_1.UserRole.SUPER_ADMIN].includes(role))
-            throw new Error("Platform roles cannot be assigned here");
-        const organization = await this.organizationRepo.findOneBy({ id: teamId });
-        const membership = await this.userOrganizationRepo.findOneBy({ organizationId: teamId, userId: memberId });
-        if (organization?.ownerId === memberId || membership?.role === UserOrganization_1.OrgMemberRole.OWNER ||
-            [User_1.UserRole.SUDO_ADMIN, User_1.UserRole.SUPER_ADMIN].includes(member.legacyRole))
-            throw new Error("Owner and platform roles are protected");
-        member.legacyRole = role;
-        const saved = await this.userRepo.save(member);
-        await this.activityLogService.log({ action: ActivityLog_1.ActivityAction.MEMBER_ROLE_UPDATED, actorId, targetUserId: memberId, teamId, details: `${saved.email} role changed to ${role}` });
-        return saved;
+        const organizationRole = role === User_1.UserRole.ADMIN ? UserOrganization_1.OrgMemberRole.ADMIN : role === User_1.UserRole.GUEST ? UserOrganization_1.OrgMemberRole.GUEST : UserOrganization_1.OrgMemberRole.MEMBER;
+        await (0, EmploymentService_1.scheduleEmployment)(teamId, memberId, actorId, { kind: "promotion", changes: { role: organizationRole }, reason: "Application role updated" });
+        return { ...member, legacyRole: role };
     }
     async removeMember(actorId, teamId, memberId) {
         await this.ensureMemberManager(actorId, teamId);

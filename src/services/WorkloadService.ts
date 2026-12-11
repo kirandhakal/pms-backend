@@ -71,7 +71,14 @@ export async function workloadReport(actor:string,org:string,id:string,input:unk
  const otherIds=managed.filter(p=>p.id!==id).map(p=>p.id);
  const otherTasks=otherIds.length?await db.manager.findBy(Task,{projectId:In(otherIds),isArchived:false}):[];
  const allTasks=[...tasks,...otherTasks.filter(t=>!t.teamId||t.teamId===org)];
- const members=await db.query('SELECT u.id,u.name,coalesce(c.hours,8) AS hours,coalesce(c.days,ARRAY[1,2,3,4,5]) AS days FROM project_members pm JOIN users u ON u.id=pm."userId" LEFT JOIN member_capacity c ON c.user_id=u.id AND c.organization_id=$2 WHERE pm."projectId"=$1',[id,org]);
+ const members=await db.query(`SELECT u.id,u.name,coalesce(c.hours,(profile.details->>'workingHours')::numeric,8) AS hours,
+  coalesce(c.days,CASE WHEN profile.details ? 'workingDays' THEN ARRAY(
+   SELECT jsonb_array_elements_text(profile.details->'workingDays')::int) END,ARRAY[1,2,3,4,5]) AS days
+  FROM project_members pm JOIN users u ON u.id=pm."userId"
+  LEFT JOIN user_organizations employment ON employment."organizationId"=$2 AND employment."userId"=u.id
+  LEFT JOIN organization_profiles profile ON profile.org_id=$2
+  LEFT JOIN member_capacity c ON c.user_id=u.id AND c.organization_id=$2
+  WHERE pm."projectId"=$1 AND u."isActive" AND employment."employmentStatus" IS DISTINCT FROM 'inactive'`,[id,org]);
  const exceptions=await db.query('SELECT *,starts::text,ends::text FROM capacity_exceptions WHERE organization_id=$1 AND starts<=$3 AND ends>=$2',[org,range.from,range.to]);
  const [settings]=await db.query('SELECT thresholds FROM workload_settings WHERE organization_id=$1',[org]);
  const thresholds=settings?.thresholds??{under:60,near:85,over:100};

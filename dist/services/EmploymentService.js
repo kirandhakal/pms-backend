@@ -203,6 +203,9 @@ async function setEmploymentStatus(org, userId, actor, status, reason) {
             return;
         if (employee.role === UserOrganization_1.OrgMemberRole.OWNER || organization.ownerId === userId)
             throw new errorHandler_1.ApiError("Organization owners are protected", 409);
+        if (employee.role === UserOrganization_1.OrgMemberRole.ADMIN && (await activeEmployee(m, org, actor)).role !== UserOrganization_1.OrgMemberRole.OWNER) {
+            throw new errorHandler_1.ApiError("Organization owner permission required to change an administrator’s employment status", 403);
+        }
         if (status === "active" && !await m.existsBy(User_1.User, { id: userId, isActive: true }))
             throw new errorHandler_1.ApiError("Account is inactive", 409);
         if (status === "inactive") {

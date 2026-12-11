@@ -23,8 +23,11 @@ export function availableHours(from:string,to:string,hours:number,days:number[])
 export async function capacityReport(actor:string,org:string,input:unknown) {
  const range=z.object({from:z.iso.date(),to:z.iso.date()}).refine(r=>r.from<=r.to && (Date.parse(r.to)-Date.parse(r.from))/86400000<=366,'Choose a period of at most one year').parse(input);
  const access=await organizationAccess(actor,org);
- const rows=await db.query(`SELECT u.id,u.name,coalesce(c.hours,8) AS hours,coalesce(c.days,ARRAY[1,2,3,4,5]) AS days
+ const rows=await db.query(`SELECT u.id,u.name,coalesce(c.hours,(profile.details->>'workingHours')::numeric,8) AS hours,
+ coalesce(c.days,CASE WHEN profile.details ? 'workingDays' THEN ARRAY(
+  SELECT jsonb_array_elements_text(profile.details->'workingDays')::int) END,ARRAY[1,2,3,4,5]) AS days
  FROM users u JOIN user_organizations membership ON membership."userId"=u.id
+ LEFT JOIN organization_profiles profile ON profile.org_id=$1
  LEFT JOIN member_capacity c ON c.user_id=u.id AND c.organization_id=$1
  WHERE membership."organizationId"=$1 AND ($2::boolean OR u.id=$3)`,[org,access.admin,actor]);
  return rows.map((r:{id:string;name:string;hours:string;days:number[]})=>({...r,availableHours:availableHours(range.from,range.to,Number(r.hours),r.days)}));

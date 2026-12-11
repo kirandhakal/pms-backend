@@ -1,4 +1,4 @@
-import { setEmploymentStatus } from "./EmploymentService";
+import { scheduleEmployment, setEmploymentStatus } from "./EmploymentService";
 import crypto from "crypto";
 import { organizationAccess } from "./ProjectAccess";
 import { ILike } from "typeorm";
@@ -398,21 +398,14 @@ export class OrganizationService {
     }
 
     async updateMemberRole(actorId: string, teamId: string, memberId: string, role: UserRole) {
-        const actor = await this.ensureMemberManager(actorId, teamId);
-        await this.assertRoleAssignment(actorId, teamId, role);
-        if ((await organizationAccess(actorId,teamId)).role!=="OWNER") throw new Error("Organization owner permission required");
-        const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
-        if (!member || member.team?.id !== teamId) throw new Error("Member not found in organization");
-
-        if ([UserRole.SUDO_ADMIN, UserRole.SUPER_ADMIN].includes(role)) throw new Error("Platform roles cannot be assigned here");
-        const organization = await this.organizationRepo.findOneBy({ id: teamId });
-        const membership = await this.userOrganizationRepo.findOneBy({ organizationId: teamId, userId: memberId });
-        if (organization?.ownerId === memberId || membership?.role === OrgMemberRole.OWNER ||
-            [UserRole.SUDO_ADMIN, UserRole.SUPER_ADMIN].includes(member.legacyRole)) throw new Error("Owner and platform roles are protected");
-        member.legacyRole = role;
-        const saved = await this.userRepo.save(member);
-        await this.activityLogService.log({ action: ActivityAction.MEMBER_ROLE_UPDATED, actorId, targetUserId: memberId, teamId, details: `${saved.email} role changed to ${role}` });
-        return saved;
+        await this.ensureMemberManager(actorId,teamId);
+        await this.assertRoleAssignment(actorId,teamId,role);
+        if (![UserRole.ADMIN,UserRole.MEMBER,UserRole.GUEST].includes(role)) throw new Error("Choose an organization application role");
+        const member=await this.userRepo.findOneBy({id:memberId});
+        if(!member) throw new Error("Member not found in organization");
+        const organizationRole=role===UserRole.ADMIN?OrgMemberRole.ADMIN:role===UserRole.GUEST?OrgMemberRole.GUEST:OrgMemberRole.MEMBER;
+        await scheduleEmployment(teamId,memberId,actorId,{kind:"promotion",changes:{role:organizationRole},reason:"Application role updated"});
+        return {...member,legacyRole:role};
     }
 
     async removeMember(actorId: string, teamId: string, memberId: string) {

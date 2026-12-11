@@ -2,6 +2,7 @@ import { EntityManager } from "typeorm";
 import { z } from "zod";
 import { Department } from "../entities/Department";
 import { Organization } from "../entities/Organization";
+import { User } from "../entities/User";
 import { UserOrganization } from "../entities/UserOrganization";
 import { ApiError } from "../middlewares/errorHandler";
 
@@ -32,9 +33,9 @@ export async function saveDepartment(manager: EntityManager, organizationId: str
     if (departments.some(department => department.id !== id && department.name.trim().toLowerCase() === values.name.toLowerCase())) {
         throw new ApiError("This department name is already in use", 409);
     }
-    if (values.managerId && !await manager.existsBy(UserOrganization, {
+    if (values.managerId && (!await manager.existsBy(User,{id:values.managerId,isActive:true}) || !await manager.existsBy(UserOrganization, {
         organizationId, userId: values.managerId, employmentStatus: "active",
-    })) throw new ApiError("Choose an active organization member as department head", 400);
+    }))) throw new ApiError("Choose an active organization member as department head", 400);
 
     const visited = new Set([id]);
     for (let parentId = values.parentId; parentId;) {
@@ -55,7 +56,7 @@ export async function departmentResponsibilities(manager: EntityManager, organiz
             WHERE m."organizationId"=$1 AND m."primaryDepartmentId"=$2 AND m."employmentStatus"='active' ORDER BY u.name`, [organizationId, id]),
         manager.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND $2=ANY(department_ids) ORDER BY name", [organizationId, id]),
         manager.query(`SELECT t.id,t.name,t.status,p.name AS project FROM tasks t LEFT JOIN projects p ON p.id=t."projectId"
-            WHERE t."departmentId"=$2 AND (p."teamId"=$1 OR t."teamId"=$1) AND NOT t."isArchived"`, [organizationId, id]),
+            WHERE t."departmentId"=$2 AND (p."teamId"=$1 OR (t."projectId" IS NULL AND t."teamId"=$1)) AND NOT t."isArchived"`, [organizationId, id]),
         manager.findBy(Department, { organizationId, parentId: id, isActive: true }),
     ]);
     return { department, members, teams, tasks, children };

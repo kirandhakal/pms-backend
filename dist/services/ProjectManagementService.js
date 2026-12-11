@@ -112,8 +112,12 @@ async function createProject(userId, orgId, input) {
         workflow.transitions = stages.slice(0, -1).flatMap((s, i) => { const forward = { fromStageId: s.id, toStageId: stages[i + 1].id }; return data.plan?.methodology === "waterfall" ? [forward] : [forward, { fromStageId: stages[i + 1].id, toStageId: s.id }]; });
         await m.save(workflow);
         const p = await m.save(Project_1.Project, m.create(Project_1.Project, { name: data.name, description: data.description, color: data.color, managerId, visibility: data.plan?.visibility ?? "project", teamId: orgId, teamLeadId: data.teamLeadId, workflowId: workflow.id, startDate: data.startDate ? new Date(data.startDate) : undefined, endDate: data.endDate ? new Date(data.endDate) : undefined }));
-        for (const id of new Set([userId, ...plannedMembers, ...(data.memberIds || []), ...(data.teamLeadId ? [data.teamLeadId] : [])]))
-            await m.save(ProjectMember_1.ProjectMember, m.create(ProjectMember_1.ProjectMember, { projectId: p.id, userId: id, role: id === managerId ? ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER : id === data.teamLeadId ? ProjectMember_1.ProjectMemberRole.TEAM_LEAD : ProjectMember_1.ProjectMemberRole.MEMBER }));
+        const assignedMembers = [...new Set([userId, ...plannedMembers, ...(data.memberIds || []), ...(data.teamLeadId ? [data.teamLeadId] : [])])]
+            .map(id => m.create(ProjectMember_1.ProjectMember, { projectId: p.id, userId: id, role: id === managerId ? ProjectMember_1.ProjectMemberRole.PROJECT_MANAGER : id === data.teamLeadId ? ProjectMember_1.ProjectMemberRole.TEAM_LEAD : ProjectMember_1.ProjectMemberRole.MEMBER }));
+        await m.save(ProjectMember_1.ProjectMember, assignedMembers);
+        await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+   SELECT $1,member."userId",$2,'project','Project created',now(),'applied',jsonb_build_object('projectId',$3::uuid,'role',member.role)
+   FROM project_members member WHERE member."projectId"=$3`, [orgId, userId, p.id]);
         if (data.plan)
             await (0, ProjectPlanning_1.savePlan)(m, p, data.plan, userId);
         return p;

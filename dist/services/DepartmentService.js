@@ -7,6 +7,7 @@ exports.departmentResponsibilities = departmentResponsibilities;
 const zod_1 = require("zod");
 const Department_1 = require("../entities/Department");
 const Organization_1 = require("../entities/Organization");
+const User_1 = require("../entities/User");
 const UserOrganization_1 = require("../entities/UserOrganization");
 const errorHandler_1 = require("../middlewares/errorHandler");
 exports.departmentInput = zod_1.z.object({
@@ -36,9 +37,9 @@ async function saveDepartment(manager, organizationId, input) {
     if (departments.some(department => department.id !== id && department.name.trim().toLowerCase() === values.name.toLowerCase())) {
         throw new errorHandler_1.ApiError("This department name is already in use", 409);
     }
-    if (values.managerId && !await manager.existsBy(UserOrganization_1.UserOrganization, {
+    if (values.managerId && (!await manager.existsBy(User_1.User, { id: values.managerId, isActive: true }) || !await manager.existsBy(UserOrganization_1.UserOrganization, {
         organizationId, userId: values.managerId, employmentStatus: "active",
-    }))
+    })))
         throw new errorHandler_1.ApiError("Choose an active organization member as department head", 400);
     const visited = new Set([id]);
     for (let parentId = values.parentId; parentId;) {
@@ -61,7 +62,7 @@ async function departmentResponsibilities(manager, organizationId, id) {
             WHERE m."organizationId"=$1 AND m."primaryDepartmentId"=$2 AND m."employmentStatus"='active' ORDER BY u.name`, [organizationId, id]),
         manager.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND $2=ANY(department_ids) ORDER BY name", [organizationId, id]),
         manager.query(`SELECT t.id,t.name,t.status,p.name AS project FROM tasks t LEFT JOIN projects p ON p.id=t."projectId"
-            WHERE t."departmentId"=$2 AND (p."teamId"=$1 OR t."teamId"=$1) AND NOT t."isArchived"`, [organizationId, id]),
+            WHERE t."departmentId"=$2 AND (p."teamId"=$1 OR (t."projectId" IS NULL AND t."teamId"=$1)) AND NOT t."isArchived"`, [organizationId, id]),
         manager.findBy(Department_1.Department, { organizationId, parentId: id, isActive: true }),
     ]);
     return { department, members, teams, tasks, children };

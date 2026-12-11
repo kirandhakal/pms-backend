@@ -124,6 +124,22 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     assert.equal(statusHistory.rows[0].kind,'deactivation');
     await request(owner,'POST',statusPath,{status:'active',reason:'Returned'});
     await request(invitee.id,'GET','/'+org.id+'/members',undefined,200,org.id);
+    await request(owner,'PUT','/'+org.id+'/members/'+member+'/permissions',{permissions:['EMPLOYMENT_HISTORY']});
+    assert.ok((await request(member,'GET',path+'/history')).rows.length);
+    await request(member,'GET',path+'/history?export=csv',undefined,403);
+    await request(member,'POST',path+'/departments',{name:'Unauthorized department'},403);
+    await request(owner,'PUT','/'+org.id+'/members/'+member+'/permissions',{permissions:[]});
+    await request(member,'GET',path+'/history',undefined,403);
+    const next=await request(owner,'POST',employeePath+'/changes',{
+      kind:'promotion',changes:{designation:'Principal Designer'},reason:'Planned designation',
+      effectiveAt:new Date(Date.now()+60000).toISOString(),
+    },201);
+    await request(owner,'POST',path+'/changes/'+next.id+'/cancel',{});
+    assert.equal((await request(owner,'GET',path+'/history?kind=promotion')).rows.find(row=>row.id===next.id).status,'cancelled');
+    await request(owner,'POST',employeePath+'/changes',{kind:'promotion',changes:{role:'ADMIN'},reason:'Explicitly assign administrator'},201);
+    const promoted=(await request(owner,'GET',path+'/employees')).rows.find(row=>row.id===member);
+    assert.equal(promoted.role,'ADMIN');
+    await request(member,'GET',path+'/workload?from=2027-01-04&to=2027-01-08&export=csv',undefined,403);
     await request(owner,'PUT',path+'/profile',{name:'Studio',slug,policy:'invitation'});
     await request(member,'POST','/join-requests',{code:setup.profile.code},404);
   } finally {if(server)server.close();await db.destroy();}

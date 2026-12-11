@@ -194,6 +194,9 @@ export async function setEmploymentStatus(org:string,userId:string,actor:string,
         if(!employee) throw new ApiError("Employee not found",404);
         if(employee.employmentStatus===status) return;
         if(employee.role===OrgMemberRole.OWNER || organization.ownerId===userId) throw new ApiError("Organization owners are protected",409);
+        if(employee.role===OrgMemberRole.ADMIN && (await activeEmployee(m,org,actor)).role!==OrgMemberRole.OWNER) {
+            throw new ApiError("Organization owner permission required to change an administrator’s employment status",403);
+        }
         if(status==="active" && !await m.existsBy(User,{id:userId,isActive:true})) throw new ApiError("Account is inactive",409);
         if(status==="inactive") {
             const preview=await assignmentPreview(m,org,userId);

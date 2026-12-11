@@ -87,7 +87,12 @@ export async function createProject(userId:string, orgId:string, input:unknown) 
   const stages=data.plan ? await m.save(WorkflowStage,data.plan.stages.map((s,index)=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:index,isDefault:index===0,isFinal:index===data.plan!.stages.length-1,color:"#2563eb",settings:{maxWipLimit:s.wipLimit,requireApproval:s.approval,rules:{dependencies:[],departments:[],teams:[],roles:[],members:[],optional:false,parallel:false,deadline:s.plannedEnd,entry:"",exit:"",deliverables:s.deliverable}}}))) : await m.save(WorkflowStage,PROJECT_WORKFLOW_STAGES.map(s=>m.create(WorkflowStage,{workflowId:workflow.id,name:s.name,order:s.order,color:s.color,isDefault:s.isDefault,isFinal:s.isFinal,settings:{category:s.category,assignedRole:s.assignedRole,visibleToRoles:s.visibleToRoles}})));
   workflow.transitions=stages.slice(0,-1).flatMap((s,i)=>{const forward={fromStageId:s.id,toStageId:stages[i+1].id};return data.plan?.methodology==="waterfall"?[forward]:[forward,{fromStageId:stages[i+1].id,toStageId:s.id}];}); await m.save(workflow);
   const p=await m.save(Project,m.create(Project,{name:data.name,description:data.description,color:data.color,managerId,visibility:data.plan?.visibility??"project",teamId:orgId,teamLeadId:data.teamLeadId,workflowId:workflow.id,startDate:data.startDate?new Date(data.startDate):undefined,endDate:data.endDate?new Date(data.endDate):undefined}));
-  for(const id of new Set([userId,...plannedMembers,...(data.memberIds||[]),...(data.teamLeadId?[data.teamLeadId]:[])])) await m.save(ProjectMember,m.create(ProjectMember,{projectId:p.id,userId:id,role:id===managerId?ProjectMemberRole.PROJECT_MANAGER:id===data.teamLeadId?ProjectMemberRole.TEAM_LEAD:ProjectMemberRole.MEMBER}));
+  const assignedMembers=[...new Set([userId,...plannedMembers,...(data.memberIds||[]),...(data.teamLeadId?[data.teamLeadId]:[])])]
+   .map(id=>m.create(ProjectMember,{projectId:p.id,userId:id,role:id===managerId?ProjectMemberRole.PROJECT_MANAGER:id===data.teamLeadId?ProjectMemberRole.TEAM_LEAD:ProjectMemberRole.MEMBER}));
+  await m.save(ProjectMember,assignedMembers);
+  await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+   SELECT $1,member."userId",$2,'project','Project created',now(),'applied',jsonb_build_object('projectId',$3::uuid,'role',member.role)
+   FROM project_members member WHERE member."projectId"=$3`,[orgId,userId,p.id]);
   if(data.plan) await savePlan(m,p,data.plan,userId);
   return p;
  });
