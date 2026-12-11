@@ -1,5 +1,5 @@
 import { organizationWorkload, organizationWorkloadQuery } from "../services/OrganizationWorkload";
-import { activeEmployee, assignmentPreview, employmentInput, recordTeamChange, scheduleEmployment } from "../services/EmploymentService";
+import { activeEmployee, assignmentPreview, employmentInput, recordTeamChange, scheduleEmployment, setEmploymentStatus } from "../services/EmploymentService";
 import { User } from "../entities/User";
 import { csvCell } from "../services/ReportArchiveService";
 import { departmentInput, departmentResponsibilities, lockOrganization, saveDepartment } from "../services/DepartmentService";
@@ -245,6 +245,14 @@ router.post("/:orgId/setup/employees/:userId/changes",validateBody(employmentInp
     const id=String(req.params.userId);
     if(!z.uuid().safeParse(id).success) throw new ApiError("Invalid employee",400);
     res.status(201).json(await scheduleEmployment(String(req.params.orgId),id,req.user!.id,req.body));
+});
+router.post("/:orgId/setup/employees/:userId/status",validateBody(z.object({
+    status:z.enum(["active","inactive"]),reason:z.string().trim().min(1).max(500),
+})),async(req,res)=>{
+    const id=String(req.params.userId);
+    if(!z.uuid().safeParse(id).success) throw new ApiError("Invalid employee",400);
+    await setEmploymentStatus(String(req.params.orgId),id,req.user!.id,req.body.status,req.body.reason);
+    res.json({message:"Employment status updated"});
 });
 router.post("/:orgId/setup/changes/:id/cancel",async(req,res)=>{
     const id=String(req.params.id);

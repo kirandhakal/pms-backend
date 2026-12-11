@@ -1,4 +1,4 @@
-import { workloadSchema } from "./WorkloadService";
+import { effortSharesSchema, workloadSchema } from "./WorkloadService";
 import { checkDependencies, defaultTaskStatuses, lockProject, workflowVersion } from "./ProjectWorkflow";
 import { planSchema, savePlan } from "./ProjectPlanning";
 import { Brackets, In, IsNull, EntityManager } from 'typeorm';
@@ -126,10 +126,10 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
  const save=async(m:EntityManager)=>{
  await lockProject(m,id,orgId);
  const a=await projectAccess(userId,id,orgId,m);
- const data=z.object({name:z.string().trim().min(1).max(250).optional(),description:z.string().max(20000).optional(),assigneeId:z.uuid().nullable().optional(),dueDate:day.nullable().optional(),startDate:day.nullable().optional(),workload:workloadSchema.optional(),priority:z.nativeEnum(TaskPriority).optional(),stageId:z.uuid().optional(),fromStageId:z.uuid().optional(),status:z.string().trim().min(1).max(60).optional(),blocked:z.boolean().optional(),isArchived:z.boolean().optional()}).strict().parse(input);
+ const data=z.object({name:z.string().trim().min(1).max(250).optional(),description:z.string().max(20000).optional(),assigneeId:z.uuid().nullable().optional(),dueDate:day.nullable().optional(),startDate:day.nullable().optional(),workload:workloadSchema.optional(),effortShares:effortSharesSchema.optional(),priority:z.nativeEnum(TaskPriority).optional(),stageId:z.uuid().optional(),fromStageId:z.uuid().optional(),status:z.string().trim().min(1).max(60).optional(),blocked:z.boolean().optional(),isArchived:z.boolean().optional()}).strict().parse(input);
  const stages=await visibleStages(a,userId,m);
  const existing=taskId?(await projectTasks(a,userId,m)).find(t=>t.id===taskId):undefined;
- const workloadOnly=Object.keys(data).every(k=>['workload','startDate','dueDate','assigneeId'].includes(k));
+ const workloadOnly=Object.keys(data).every(k=>['workload','effortShares','startDate','dueDate','assigneeId'].includes(k));
  if(!a.manage && !a.can('tasks') && !(workloadOnly&&a.can('workload')&&existing)) {
   const source=stages.find(s=>s.id===existing?.stageId);
   const assigned=source?.settings?.rules;
@@ -142,6 +142,15 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
  if(data.assigneeId) {
   if(!await m.getRepository(ProjectMember).findOneBy({projectId:id,userId:data.assigneeId})) throw new ApiError('Assignee must be a project member',400);
   await organizationAccess(data.assigneeId,orgId,m);
+ }
+ const primary=data.assigneeId===undefined?existing?.assigneeId:data.assigneeId;
+ if(data.effortShares?.length) {
+  if(!data.effortShares.some(share=>share.userId===primary)) throw new ApiError('Include the primary assignee in the effort split',400);
+  if((data.workload?.estimatedHours??existing?.metadata?.estimatedHours)===undefined) throw new ApiError('Estimate task hours before splitting effort',400);
+  for(const share of data.effortShares) {
+   if(!await m.existsBy(ProjectMember,{projectId:id,userId:share.userId})) throw new ApiError('Effort shares require project members',400);
+   await organizationAccess(share.userId,orgId,m);
+  }
  }
  if(data.workload){
   const ids=data.workload.dependencies;
@@ -157,6 +166,9 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
  }
  const task=existing?await m.getRepository(Task).findOneByOrFail({id:existing.id}):m.getRepository(Task).create({projectId:id,teamId:orgId,workflowId:a.project.workflowId,createdById:userId,stageId:stages.find(s=>s.isDefault)?.id});
  if(data.workload)task.metadata={...task.metadata,...data.workload};
+ if(data.effortShares || (data.assigneeId!==undefined && data.assigneeId!==existing?.assigneeId)) {
+  task.metadata={...task.metadata,effortShares:data.effortShares??[]};
+ }
  if(data.startDate)task.startDate=new Date(data.startDate+'T00:00:00Z');
  if(data.blocked!==undefined) task.metadata={...task.metadata,blocked:data.blocked};
  if(data.name!==undefined) task.name=data.name;
@@ -185,7 +197,7 @@ export async function saveTask(userId:string,orgId:string,id:string,taskId:strin
  }
   const saved=await m.save(task);
   if(data.startDate===null)await m.query('UPDATE tasks SET "startDate"=NULL WHERE id=$1',[saved.id]);
-  if(data.workload || data.startDate!==undefined || data.dueDate!==undefined || data.assigneeId!==undefined)await m.save(TaskActivity,m.create(TaskActivity,{taskId:saved.id,userId,type:TaskActivityType.UPDATED,description:'Workload or schedule changed',details:{fieldName:'workload',oldValue:existing?{metadata:existing.metadata,startDate:existing.startDate,dueDate:existing.dueDate,assigneeId:existing.assigneeId}:null,newValue:data}}));
+  if(data.workload || data.effortShares || data.startDate!==undefined || data.dueDate!==undefined || data.assigneeId!==undefined)await m.save(TaskActivity,m.create(TaskActivity,{taskId:saved.id,userId,type:TaskActivityType.UPDATED,description:'Workload or schedule changed',details:{fieldName:'workload',oldValue:existing?{metadata:existing.metadata,startDate:existing.startDate,dueDate:existing.dueDate,assigneeId:existing.assigneeId}:null,newValue:data}}));
   if(data.status && saved.status===TaskStatus.DONE && existing?.status!==TaskStatus.DONE) await worklogService.createFromTaskCompletion(saved,userId,m);
   if(existing && data.status && data.status!==(existing.metadata?.workflowStatus || existing.status)) {
    await m.save(TaskActivity,m.create(TaskActivity,{taskId:saved.id,userId,type:saved.status===TaskStatus.DONE?TaskActivityType.COMPLETED:existing.status===TaskStatus.DONE?TaskActivityType.REOPENED:TaskActivityType.UPDATED,

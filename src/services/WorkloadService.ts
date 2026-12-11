@@ -12,10 +12,23 @@ import { availableHours } from './CapacityService';
 
 export const periodSchema=z.object({from:z.iso.date(),to:z.iso.date()}).refine(r=>r.from<=r.to && Date.parse(r.to)-Date.parse(r.from)<=366*86400000,'Choose a period of at most one year');
 export const workloadSchema=z.object({estimatedHours:z.number().min(0).max(100000),storyPoints:z.number().min(0).max(10000).optional(),complexity:z.enum(['low','medium','high']).default('medium'),allocationPercent:z.number().min(0).max(100).default(100),expectedDailyHours:z.number().min(0).max(24).optional(),dependencies:z.array(z.uuid()).max(100).default([])}).strict();
+export const effortSharesSchema=z.array(z.object({userId:z.uuid(),percentage:z.number().int().min(1).max(100)})).max(100)
+ .refine(shares=>!shares.length||(new Set(shares.map(s=>s.userId)).size===shares.length &&
+    shares.reduce((total,s)=>total+s.percentage,0)===100),'Assign distinct shares totaling 100%');
+export function effortShare(task:Task,userId:string) {
+ const shares=task.metadata?.effortShares;
+ if(shares?.length&&shares.some(share=>share.userId===task.assigneeId)) {
+  return (shares.find(share=>share.userId===userId)?.percentage??0)/100;
+ }
+ return task.assigneeId===userId?1:0;
+}
 export type CapacityException={starts:string;ends:string;hours:number;user_id:string|null};
-export function scheduledEffort(task:{status:string;startDate?:Date|string;dueDate?:Date|string;metadata?:{estimatedHours?:number}}, actual:number,from:string,to:string,days:number[]) {
+export function isCancelled(task:{metadata?:{workflowStatus?:string;estimatedHours?:number}}) {
+ return /^(cancelled|canceled)$/i.test(task.metadata?.workflowStatus??"");
+}
+export function scheduledEffort(task:{status:string;startDate?:Date|string;dueDate?:Date|string;metadata?:{estimatedHours?:number;workflowStatus?:string}}, actual:number,from:string,to:string,days:number[]) {
  const remaining=Math.max(0,(task.metadata?.estimatedHours??0)-actual);
- if(task.status===TaskStatus.DONE)return {hours:0,unscheduled:0,unknown:false};
+ if(task.status===TaskStatus.DONE||isCancelled(task))return {hours:0,unscheduled:0,unknown:false};
  if(task.metadata?.estimatedHours===undefined)return {hours:0,unscheduled:0,unknown:true};
  if(!task.startDate||!task.dueDate)return {hours:0,unscheduled:remaining,unknown:false};
  const start=new Date(task.startDate).toISOString().slice(0,10),end=new Date(task.dueDate).toISOString().slice(0,10);
@@ -66,8 +79,11 @@ export async function workloadReport(actor:string,org:string,id:string,input:unk
  const actuals=new Map<string,number>();for(const l of logs)if(l.taskId)actuals.set(l.taskId,(actuals.get(l.taskId)||0)+Number(l.hours));
  const allocations=await db.query('SELECT *,starts::text,ends::text FROM project_member_capacity WHERE project_id=$1 AND starts<=$3 AND ends>=$2',[id,range.from,range.to]);
  const rows=members.map((member:{id:string;name:string;hours:number;days:number[]})=>{
-  const assigned=allTasks.filter(t=>t.assigneeId===member.id);
-  const calculated=assigned.map(t=>({task:t,...scheduledEffort(t,actuals.get(t.id)||0,range.from,range.to,member.days)}));
+  const assigned=allTasks.filter(t=>effortShare(t,member.id)>0);
+  const calculated=assigned.map(t=>{
+   const scheduled=scheduledEffort(t,actuals.get(t.id)||0,range.from,range.to,member.days), share=effortShare(t,member.id);
+   return {task:t,...scheduled,hours:scheduled.hours*share,unscheduled:scheduled.unscheduled*share};
+  });
   const available=periodCapacity(range.from,range.to,Number(member.hours),member.days,exceptions.filter((e:CapacityException)=>!e.user_id||e.user_id===member.id));
   let projectCapacity=0;
   for(let day=new Date(range.from+'T00:00:00Z');day<=new Date(range.to+'T00:00:00Z');day.setUTCDate(day.getUTCDate()+1)){

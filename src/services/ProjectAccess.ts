@@ -20,7 +20,7 @@ export async function organizationAccess(userId: string, organizationId: string,
     const membership = await m.findOneBy(UserOrganization, { userId, organizationId });
     const legacyMembership = await m.findOneBy(TeamMembership, { userId, teamId: organizationId });
     const owner = org?.ownerId === userId || team?.createdById === userId;
-    if (!user || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId)) throw new ApiError('Organization access denied', 403);
+    if (!user || membership?.employmentStatus==="inactive" || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId)) throw new ApiError('Organization access denied', 403);
     const role = owner ? 'OWNER' : membership?.role || 'MEMBER';
     return { organizationId, user, role, admin: owner || role === 'ADMIN' };
 }

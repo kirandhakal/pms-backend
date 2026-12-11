@@ -160,20 +160,29 @@ router.post("/:orgId/setup/departments/:id/archive", (0, validate_1.validateBody
     res.json({ message: "Archived" });
 });
 router.post("/:orgId/setup/teams", (0, validate_1.validateBody)(workgroup), async (req, res) => {
-    const team = workgroup.parse(req.body), org = req.params.orgId;
+    const team = workgroup.parse(req.body), org = String(req.params.orgId);
     const people = [...new Set([...team.memberIds, ...(team.leaderId ? [team.leaderId] : [])])];
-    const [valid] = await data_source_1.AppDataSource.query(`SELECT NOT EXISTS(SELECT unnest($2::uuid[]) EXCEPT SELECT id FROM departments WHERE "organizationId"=$1 AND "isActive")
-        AND NOT EXISTS(SELECT unnest($3::uuid[]) EXCEPT SELECT "userId" FROM user_organizations WHERE "organizationId"=$1) AS ok`, [org, team.departmentIds, people]);
-    if (!valid.ok)
-        throw new errorHandler_1.ApiError("Choose departments and members from this organization.", 400);
-    const params = [org, team.name, team.departmentIds, team.leaderId, people];
-    if (team.id) {
-        const [, count] = await data_source_1.AppDataSource.query("UPDATE organization_workgroups SET name=$2,department_ids=$3,leader_id=$4,member_ids=$5 WHERE org_id=$1 AND id=$6", [...params, team.id]);
-        if (!count)
+    await data_source_1.AppDataSource.transaction(async (m) => {
+        await (0, DepartmentService_1.lockOrganization)(m, org);
+        const [valid] = await m.query(`SELECT NOT EXISTS(SELECT unnest($2::uuid[]) EXCEPT SELECT id FROM departments WHERE "organizationId"=$1 AND "isActive")
+            AND NOT EXISTS(SELECT unnest($3::uuid[]) EXCEPT SELECT membership."userId" FROM user_organizations membership
+                JOIN users u ON u.id=membership."userId" WHERE membership."organizationId"=$1 AND membership."employmentStatus"='active' AND u."isActive") AS ok`, [org, team.departmentIds, people]);
+        if (!valid.ok)
+            throw new errorHandler_1.ApiError("Choose active departments and members from this organization.", 400);
+        const params = [org, team.name, team.departmentIds, team.leaderId, people];
+        const [previous] = team.id ? await m.query("SELECT member_ids,leader_id FROM organization_workgroups WHERE org_id=$1 AND id=$2", [org, team.id]) : [];
+        if (team.id && !previous)
             throw new errorHandler_1.ApiError("Team not found", 404);
-    }
-    else
-        await data_source_1.AppDataSource.query("INSERT INTO organization_workgroups(org_id,name,department_ids,leader_id,member_ids) VALUES($1,$2,$3,$4,$5)", params);
+        let teamId = team.id;
+        if (teamId) {
+            await m.query("UPDATE organization_workgroups SET name=$2,department_ids=$3,leader_id=$4,member_ids=$5 WHERE org_id=$1 AND id=$6", [...params, teamId]);
+        }
+        else {
+            const [row] = await m.query("INSERT INTO organization_workgroups(org_id,name,department_ids,leader_id,member_ids) VALUES($1,$2,$3,$4,$5) RETURNING id", params);
+            teamId = row.id;
+        }
+        await (0, EmploymentService_1.recordTeamChange)(m, org, teamId, req.user.id, { members: previous?.member_ids ?? [], leader: previous?.leader_id ?? null }, { members: people, leader: team.leaderId });
+    });
     res.json({ message: "Saved" });
 });
 router.post("/:orgId/setup/roles", (0, validate_1.validateBody)(roleInput), async (req, res) => {
@@ -234,7 +243,7 @@ router.get("/:orgId/setup/employees", async (req, res) => {
         throw new errorHandler_1.ApiError("Invalid directory filter", 400);
     const { page, q } = filter.data;
     const rows = await data_source_1.AppDataSource.query(`SELECT u.id,u.name,u.email,m."joinedAt",m.designation,m.grade,m."employeeIdentifier",m."reportingManagerId",
-        m."primaryDepartmentId",m."employmentStatus",d.name AS department
+        m."primaryDepartmentId",m."employmentStatus",m.role,d.name AS department
         FROM user_organizations m JOIN users u ON u.id=m."userId" LEFT JOIN departments d ON d.id=m."primaryDepartmentId"
         WHERE m."organizationId"=$1 AND ($2='' OR strpos(lower(u.name),lower($2))>0 OR strpos(lower(u.email),lower($2))>0)
         ORDER BY u.name,u.id LIMIT 26 OFFSET $3`, [req.params.orgId, q, (page - 1) * 25]);
@@ -268,6 +277,15 @@ router.post("/:orgId/setup/employees/:userId/changes", (0, validate_1.validateBo
         throw new errorHandler_1.ApiError("Invalid employee", 400);
     res.status(201).json(await (0, EmploymentService_1.scheduleEmployment)(String(req.params.orgId), id, req.user.id, req.body));
 });
+router.post("/:orgId/setup/employees/:userId/status", (0, validate_1.validateBody)(zod_1.z.object({
+    status: zod_1.z.enum(["active", "inactive"]), reason: zod_1.z.string().trim().min(1).max(500),
+})), async (req, res) => {
+    const id = String(req.params.userId);
+    if (!zod_1.z.uuid().safeParse(id).success)
+        throw new errorHandler_1.ApiError("Invalid employee", 400);
+    await (0, EmploymentService_1.setEmploymentStatus)(String(req.params.orgId), id, req.user.id, req.body.status, req.body.reason);
+    res.json({ message: "Employment status updated" });
+});
 router.post("/:orgId/setup/changes/:id/cancel", async (req, res) => {
     const id = String(req.params.id);
     if (!zod_1.z.uuid().safeParse(id).success)
@@ -279,17 +297,18 @@ router.post("/:orgId/setup/changes/:id/cancel", async (req, res) => {
 });
 router.get("/:orgId/setup/history", async (req, res) => {
     const filter = zod_1.z.object({ userId: zod_1.z.uuid().optional(), from: zod_1.z.iso.date().optional(), to: zod_1.z.iso.date().optional(),
-        page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), export: zod_1.z.enum(["csv"]).optional() }).safeParse(req.query);
+        teamId: zod_1.z.uuid().optional(), page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), export: zod_1.z.enum(["csv"]).optional() }).safeParse(req.query);
     if (!filter.success)
         throw new errorHandler_1.ApiError("Invalid history filter", 400);
     if (filter.data.export && !res.locals.owner)
         throw new errorHandler_1.ApiError("Organization owner required to export", 403);
-    const { userId, from, to, page } = filter.data;
+    const { userId, teamId, from, to, page } = filter.data;
     const rows = await data_source_1.AppDataSource.query(`SELECT e.*,u.name AS employee,a.name AS actor FROM employment_changes e
         LEFT JOIN users u ON u.id=e.user_id LEFT JOIN users a ON a.id=e.actor_id
         WHERE org_id=$1 AND ($2::uuid IS NULL OR user_id=$2) AND ($3::date IS NULL OR effective_at >= $3)
         AND ($4::date IS NULL OR effective_at < $4::date + 1)
-        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`, [req.params.orgId, userId ?? null, from ?? null, to ?? null, (page - 1) * 25]);
+        AND ($6::text IS NULL OR e.changes->>'teamId'=$6)
+        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`, [req.params.orgId, userId ?? null, from ?? null, to ?? null, (page - 1) * 25, teamId ?? null]);
     if (filter.data.export) {
         const columns = ["employee", "actor", "kind", "effective_at", "recorded_at", "status", "reason", "previous", "changes"];
         const csv = [columns.join(","), ...rows.slice(0, 25).map((row) => columns.map(key => (0, ReportArchiveService_1.csvCell)(key === "previous" || key === "changes" ? JSON.stringify(row[key]) : row[key])).join(","))].join("\r\n");

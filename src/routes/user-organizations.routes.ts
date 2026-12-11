@@ -16,7 +16,7 @@ router.get("/me/organizations", async (req: AuthRequest, res) => {
         }
 
         const organizations = await userOrganizationRepo.find({
-            where: { userId: req.user.id },
+            where: { userId: req.user.id, employmentStatus:"active", organization:{isActive:true} },
             relations: ["organization"],
             order: { joinedAt: "DESC" }
         });

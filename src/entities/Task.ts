@@ -38,6 +38,7 @@ export interface TaskMetadata {
     storyPoints?: number;
     complexity?: string;
     allocationPercent?: number;
+    effortShares?: {userId:string;percentage:number}[];
     expectedDailyHours?: number;
     dependencies?: string[];
     estimatedHours?: number;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EntityManager } from "typeorm";
 import { z } from "zod";
 import { AppDataSource as db } from "../config/data-source";
@@ -15,7 +16,7 @@ export const employmentInput = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("transfer"), changes: z.object({
         primaryDepartmentId: z.uuid().nullable().optional(), ...assignment,
         teamIds: z.array(z.uuid()).max(100).refine(ids=>new Set(ids).size===ids.length).optional(),
-    }).strict(), keepAssignments: z.literal(true) }),
+    }).strict(), keepAssignments: z.literal(true), assignmentVersion:z.string().regex(/^[0-9a-f]{64}$/) }),
     z.object({ kind: z.literal("promotion"), changes: z.object({
         designation: nullableName(100), grade: nullableName(80), ...assignment,
         role: z.enum([OrgMemberRole.ADMIN,OrgMemberRole.MEMBER,OrgMemberRole.GUEST]).optional(),
@@ -43,11 +44,15 @@ export async function assignmentPreview(m: EntityManager, org: string, userId: s
         m.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND $2=ANY(member_ids) ORDER BY name",[org,userId]),
         m.query(`SELECT p.id,p.name,pm.role FROM projects p JOIN project_members pm ON pm."projectId"=p.id
             WHERE p."teamId"=$1 AND pm."userId"=$2 ORDER BY p.name`,[org,userId]),
-        m.query(`SELECT t.id,t.name FROM tasks t LEFT JOIN projects p ON p.id=t."projectId"
-            WHERE (p."teamId"=$1 OR (t."projectId" IS NULL AND t."teamId"=$1)) AND t."assigneeId"=$2
+        m.query(`SELECT t.id,t.name,t."projectId" FROM tasks t LEFT JOIN projects p ON p.id=t."projectId"
+            WHERE (p."teamId"=$1 OR (t."projectId" IS NULL AND t."teamId"=$1)) AND (t."assigneeId"=$2 OR EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(t.metadata->'effortShares','[]')) share
+                WHERE share->>'userId'=$2::text))
             AND NOT t."isArchived" AND t.status <> 'Done' ORDER BY t.name`,[org,userId]),
     ]);
-    return { teams, projects, tasks };
+    const version=createHash("sha256").update(JSON.stringify([teams,projects,tasks].map(rows=>
+        rows.map((row:{id:string;role?:string}):[string,string|null]=>[row.id,row.role??null]).sort((a:[string,string|null],b:[string,string|null])=>a[0].localeCompare(b[0]))
+    ))).digest("hex");
+    return { teams, projects, tasks, version };
 }
 
 type Changes = z.infer<typeof employmentInput>["changes"];
@@ -130,6 +135,11 @@ export async function scheduleEmployment(org: string, userId: string, actor: str
         const employee = await activeEmployee(m,org,userId);
         await validateChanges(m,org,employee,actor,input.changes);
         const previous = await existingValues(m,employee,input.changes);
+        if(input.kind==="transfer") {
+            const preview=await assignmentPreview(m,org,userId);
+            if(preview.version!==input.assignmentVersion) throw new ApiError("Assignments changed. Review the latest transfer preview",409);
+            previous.assignmentVersion=preview.version;
+        }
         const now = new Date();
         const effective = input.effectiveAt ? new Date(input.effectiveAt) : now;
         if (input.effectiveAt && effective < now) throw new ApiError("Choose a future date or apply immediately",400);
@@ -143,7 +153,8 @@ export async function scheduleEmployment(org: string, userId: string, actor: str
 
 export async function applyScheduledEmployment() {
     const pending: {id:string;org_id:string}[] = await db.query(
-        "SELECT id,org_id FROM employment_changes WHERE status='scheduled' AND effective_at<=now() ORDER BY effective_at,id LIMIT 100"
+        `SELECT e.id,e.org_id FROM employment_changes e JOIN organizations o ON o.id=e.org_id AND o."isActive"
+            WHERE e.status='scheduled' AND e.effective_at<=now() ORDER BY e.effective_at,e.id LIMIT 100`
     );
     for (const {id,org_id:org} of pending) {
         await db.transaction(async m => {
@@ -155,6 +166,7 @@ export async function applyScheduledEmployment() {
                 const employee = await activeEmployee(m,org,event.user_id);
                 await validateChanges(m,org,employee,event.actor_id,event.changes);
                 const current = await existingValues(m,employee,event.changes);
+                if(event.previous.assignmentVersion) current.assignmentVersion=(await assignmentPreview(m,org,event.user_id)).version;
                 if (Object.entries(event.previous).some(([key,value]) => JSON.stringify(current[key]) !== JSON.stringify(value))) {
                     throw new ApiError("Employee assignment changed after scheduling",409);
                 }
@@ -166,4 +178,32 @@ export async function applyScheduledEmployment() {
             }
         });
     }
+}
+
+export async function setEmploymentStatus(org:string,userId:string,actor:string,status:"active"|"inactive",reason:string) {
+    return db.transaction(async m=>{
+        const organization=await lockOrganization(m,org);
+        if(!await employmentAdmin(m,org,actor)) throw new ApiError("Organization administrator required",403);
+        const employee=await m.findOneBy(UserOrganization,{organizationId:org,userId});
+        if(!employee) throw new ApiError("Employee not found",404);
+        if(employee.employmentStatus===status) return;
+        if(employee.role===OrgMemberRole.OWNER || organization.ownerId===userId) throw new ApiError("Organization owners are protected",409);
+        if(status==="active" && !await m.existsBy(User,{id:userId,isActive:true})) throw new ApiError("Account is inactive",409);
+        if(status==="inactive") {
+            const preview=await assignmentPreview(m,org,userId);
+            const [responsibilities]=await m.query(`SELECT EXISTS(SELECT 1 FROM departments WHERE "organizationId"=$1 AND "managerId"=$2 AND "isActive")
+                OR EXISTS(SELECT 1 FROM user_organizations WHERE "organizationId"=$1 AND "reportingManagerId"=$2 AND "employmentStatus"='active')
+                OR EXISTS(SELECT 1 FROM organization_workgroups WHERE org_id=$1 AND leader_id=$2)
+                OR EXISTS(SELECT 1 FROM projects WHERE "teamId"=$1 AND ("managerId"=$2 OR "teamLeadId"=$2)) AS inherited`,[org,userId]);
+            if(preview.tasks.length || responsibilities.inherited) throw new ApiError("Reassign open work and leadership responsibilities before deactivating",409);
+            await applyChanges(m,employee,actor,{teamIds:[]});
+            await m.query(`UPDATE users SET "teamId"=CASE WHEN "teamId"=$1 THEN NULL ELSE "teamId" END,
+                "organizationId"=CASE WHEN "organizationId"=$1 THEN NULL ELSE "organizationId" END
+                WHERE id=$2`,[org,userId]);
+        }
+        await m.update(UserOrganization,employee.id,{employmentStatus:status});
+        await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,previous,changes)
+            VALUES($1,$2,$3,$4,$5,now(),'applied',$6,$7)`,[org,userId,actor,status==="active"?"reactivation":"deactivation",reason,
+            {employmentStatus:employee.employmentStatus},{employmentStatus:status}]);
+    });
 }

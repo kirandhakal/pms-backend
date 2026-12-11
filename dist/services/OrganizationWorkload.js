@@ -10,11 +10,12 @@ const Worklog_1 = require("../entities/Worklog");
 const WorkloadService_1 = require("./WorkloadService");
 exports.organizationWorkloadQuery = zod_1.z.object({
     from: zod_1.z.iso.date(), to: zod_1.z.iso.date(), department: zod_1.z.uuid().optional(), team: zod_1.z.uuid().optional(),
-    project: zod_1.z.uuid().optional(), employee: zod_1.z.uuid().optional(),
-}).and(WorkloadService_1.periodSchema);
+    project: zod_1.z.uuid().optional(), employee: zod_1.z.uuid().optional(), structure: zod_1.z.enum(["current", "historical"]).default("current"),
+}).and(WorkloadService_1.periodSchema).refine(filter => filter.structure === "current" || Boolean(filter.department) && !filter.team, "Historical workload requires a department and uses dated department changes");
 async function organizationWorkload(org, filters) {
-    const { from, to, department, team, project, employee } = filters;
-    const [people, projectRows, exceptions, settings] = await Promise.all([
+    const { from, to, department, team, project, employee, structure } = filters;
+    const historical = structure === "historical";
+    const [people, projectRows, exceptions, settings, history] = await Promise.all([
         data_source_1.AppDataSource.query(`SELECT u.id,u.name,d.name AS department,m."joinedAt"::date::text AS joined,
             coalesce(c.hours,(p.details->>'workingHours')::numeric,8) AS hours,
             coalesce(c.days,CASE WHEN p.details ? 'workingDays' THEN ARRAY(
@@ -29,10 +30,15 @@ async function organizationWorkload(org, filters) {
             AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM organization_workgroups w WHERE w.org_id=$1 AND w.id=$3 AND u.id=ANY(w.member_ids)))
             AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM projects p JOIN project_members pm ON pm."projectId"=p.id
                 WHERE p."teamId"=$1 AND p.id=$4 AND pm."userId"=u.id))
-            AND ($5::uuid IS NULL OR u.id=$5) ORDER BY u.name,u.id`, [org, department ?? null, team ?? null, project ?? null, employee ?? null]),
+            AND ($5::uuid IS NULL OR u.id=$5) ORDER BY u.name,u.id`, [org, historical ? null : department ?? null, team ?? null, project ?? null, employee ?? null]),
         data_source_1.AppDataSource.query('SELECT id, "workflowId" FROM projects WHERE "teamId"=$1 AND ($2::uuid IS NULL OR id=$2)', [org, project ?? null]),
         data_source_1.AppDataSource.query('SELECT *,starts::text,ends::text FROM capacity_exceptions WHERE organization_id=$1 AND starts<=$3 AND ends>=$2', [org, from, to]),
         data_source_1.AppDataSource.query("SELECT thresholds FROM workload_settings WHERE organization_id=$1", [org]),
+        historical ? data_source_1.AppDataSource.query(`SELECT e.user_id,(e.effective_at AT TIME ZONE coalesce(p.details->>'timezone','UTC'))::date::text AS day,
+            e.changes->>'primaryDepartmentId' AS department FROM employment_changes e
+            LEFT JOIN organization_profiles p ON p.org_id=e.org_id
+            WHERE e.org_id=$1 AND e.status='applied' AND (e.kind='enrollment' OR e.changes ? 'primaryDepartmentId')
+            ORDER BY e.effective_at,e.recorded_at,e.id`, [org]) : [],
     ]);
     const ids = projectRows.map((p) => p.id);
     const workflows = projectRows.map((p) => p.workflowId).filter(Boolean);
@@ -48,22 +54,68 @@ async function organizationWorkload(org, filters) {
         if (log.taskId)
             actuals.set(log.taskId, (actuals.get(log.taskId) ?? 0) + Number(log.hours));
     const today = new Date().toISOString().slice(0, 10);
-    const overdue = (task) => task.status !== Task_1.TaskStatus.DONE && task.dueDate && new Date(task.dueDate).toISOString().slice(0, 10) < today;
+    const overdue = (task) => task.status !== Task_1.TaskStatus.DONE && !(0, WorkloadService_1.isCancelled)(task) && task.dueDate && new Date(task.dueDate).toISOString().slice(0, 10) < today;
+    const departmentDays = new Map();
+    let unknownDepartmentEmployees = 0;
+    if (historical)
+        for (const person of people) {
+            const events = history.filter((event) => event.user_id === person.id);
+            const days = new Set();
+            let missing = false;
+            for (let date = new Date((person.joined > from ? person.joined : from) + "T00:00:00Z"); date <= new Date(to + "T00:00:00Z"); date.setUTCDate(date.getUTCDate() + 1)) {
+                const day = date.toISOString().slice(0, 10);
+                const event = [...events].reverse().find((event) => event.day <= day);
+                if (!event)
+                    missing = true;
+                if (event?.department === department)
+                    days.add(day);
+            }
+            if (missing)
+                unknownDepartmentEmployees++;
+            if (days.size)
+                departmentDays.set(person.id, days);
+        }
     const peopleIds = new Set(people.map((person) => person.id));
-    const scoped = tasks.filter(task => (!department && !team && !employee) || (task.assigneeId && peopleIds.has(task.assigneeId)));
+    const scopeTask = (task) => (!department && !team && !employee) || [...peopleIds].some(id => (0, WorkloadService_1.effortShare)(task, String(id)) > 0);
+    const scoped = tasks.filter(task => {
+        if (!scopeTask(task))
+            return false;
+        if (!historical)
+            return true;
+        const days = [...departmentDays].filter(([id]) => (0, WorkloadService_1.effortShare)(task, id) > 0).map(([, days]) => days);
+        const eventDate = task.completedAt ?? task.dueDate;
+        if (eventDate)
+            return days.some(staffDays => staffDays.has(new Date(eventDate).toISOString().slice(0, 10)));
+        return days.some(staffDays => staffDays.has(to));
+    });
+    const eligible = scoped.filter(task => !(0, WorkloadService_1.isCancelled)(task));
+    const comparable = eligible.length > 0 && eligible.every(task => (task.metadata?.estimatedHours ?? 0) > 0);
+    const weight = (task) => comparable ? task.metadata.estimatedHours : 1;
     const counts = {
-        completed: scoped.filter(t => t.status === Task_1.TaskStatus.DONE).length,
-        blocked: scoped.filter(t => t.status !== Task_1.TaskStatus.DONE && t.metadata?.blocked).length,
-        active: scoped.filter(t => t.status !== Task_1.TaskStatus.DONE && !t.metadata?.blocked).length,
-        overdue: scoped.filter(overdue).length,
+        completed: eligible.filter(t => t.status === Task_1.TaskStatus.DONE).length,
+        cancelled: scoped.length - eligible.length,
+        blocked: eligible.filter(t => t.status !== Task_1.TaskStatus.DONE && t.metadata?.blocked).length,
+        active: eligible.filter(t => t.status !== Task_1.TaskStatus.DONE && !t.metadata?.blocked).length,
+        overdue: eligible.filter(overdue).length,
         unestimated: scoped.filter(t => t.metadata?.estimatedHours === undefined).length,
     };
-    const rows = people.map((person) => {
-        const available = (0, WorkloadService_1.periodCapacity)(person.joined > from ? person.joined : from, to, Number(person.hours), person.days, exceptions.filter((e) => !e.user_id || e.user_id === person.id));
-        const assigned = scoped.filter(t => t.assigneeId === person.id);
-        const allocated = assigned.reduce((total, task) => total + (0, WorkloadService_1.scheduledEffort)(task, actuals.get(task.id) ?? 0, from, to, person.days).hours, 0);
-        return { id: person.id, name: person.name, department: person.department, available, allocated, utilization: available ? allocated / available * 100 : null,
-            tasks: assigned.map(t => ({ id: t.id, name: t.name, status: t.status, unestimated: t.metadata?.estimatedHours === undefined, overdue: Boolean(overdue(t)), blocked: Boolean(t.metadata?.blocked) })) };
+    const rows = people.filter((person) => !historical || departmentDays.has(person.id)).map((person) => {
+        const leave = exceptions.filter((e) => !e.user_id || e.user_id === person.id);
+        const dates = historical ? [...departmentDays.get(person.id)] : [];
+        const available = historical
+            ? dates.reduce((total, day) => total + (0, WorkloadService_1.periodCapacity)(day, day, Number(person.hours), person.days, leave), 0)
+            : (0, WorkloadService_1.periodCapacity)(person.joined > from ? person.joined : from, to, Number(person.hours), person.days, leave);
+        const assigned = scoped.filter(t => (0, WorkloadService_1.effortShare)(t, person.id) > 0);
+        const allocated = historical
+            ? tasks.filter(t => (0, WorkloadService_1.effortShare)(t, person.id) > 0).reduce((total, task) => total + dates.reduce((hours, day) => hours + (0, WorkloadService_1.scheduledEffort)(task, actuals.get(task.id) ?? 0, day, day, person.days).hours * (0, WorkloadService_1.effortShare)(task, person.id), 0), 0)
+            : assigned.reduce((total, task) => total + (0, WorkloadService_1.scheduledEffort)(task, actuals.get(task.id) ?? 0, from, to, person.days).hours * (0, WorkloadService_1.effortShare)(task, person.id), 0);
+        return { id: person.id, name: person.name, department: historical ? null : person.department, available, allocated, utilization: available ? allocated / available * 100 : null,
+            tasks: assigned.map(t => ({ id: t.id, name: t.name, projectId: t.projectId, status: t.status, unestimated: t.metadata?.estimatedHours === undefined, overdue: Boolean(overdue(t)), blocked: Boolean(t.metadata?.blocked) })) };
     });
-    return { rows, counts, progress: scoped.length ? counts.completed / scoped.length * 100 : null, overload: settings[0]?.thresholds?.over ?? 100 };
+    const totalWeight = eligible.reduce((sum, task) => sum + weight(task), 0);
+    const completedWeight = eligible.filter(t => t.status === Task_1.TaskStatus.DONE).reduce((sum, task) => sum + weight(task), 0);
+    const unassigned = eligible.filter(task => !task.assigneeId).map(task => ({ id: task.id, name: task.name, projectId: task.projectId }));
+    return { rows, counts, structure, unknownDepartmentEmployees, unassigned,
+        progress: totalWeight ? completedWeight / totalWeight * 100 : null, progressUnit: comparable ? "hours" : "tasks",
+        overload: settings[0]?.thresholds?.over ?? 100 };
 }
