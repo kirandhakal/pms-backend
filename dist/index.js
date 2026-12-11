@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const EmploymentService_1 = require("./services/EmploymentService");
 const router_1 = require("./docs/router");
 const ReportArchiveService_1 = require("./services/ReportArchiveService");
 const rateLimit_1 = require("./middlewares/rateLimit");
@@ -47,7 +48,11 @@ data_source_1.AppDataSource.initialize()
             return;
         generatingReports = true;
         try {
-            await (0, ReportArchiveService_1.runReportSchedules)();
+            await Promise.allSettled([(0, ReportArchiveService_1.runReportSchedules)(), (0, EmploymentService_1.applyScheduledEmployment)()]).then(results => {
+                for (const result of results)
+                    if (result.status === "rejected")
+                        console.error("Scheduled job failed", result.reason);
+            });
         }
         catch (error) {
             console.error('Scheduled report generation failed', error);

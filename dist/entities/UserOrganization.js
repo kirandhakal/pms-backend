@@ -52,6 +52,30 @@ __decorate([
     __metadata("design:type", String)
 ], UserOrganization.prototype, "role", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", Object)
+], UserOrganization.prototype, "primaryDepartmentId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "varchar", length: 80, nullable: true }),
+    __metadata("design:type", Object)
+], UserOrganization.prototype, "employeeIdentifier", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "varchar", length: 100, nullable: true }),
+    __metadata("design:type", Object)
+], UserOrganization.prototype, "designation", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "varchar", length: 80, nullable: true }),
+    __metadata("design:type", Object)
+], UserOrganization.prototype, "grade", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", Object)
+], UserOrganization.prototype, "reportingManagerId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "varchar", length: 20, default: "active" }),
+    __metadata("design:type", String)
+], UserOrganization.prototype, "employmentStatus", void 0);
+__decorate([
     (0, typeorm_1.CreateDateColumn)(),
     __metadata("design:type", Date)
 ], UserOrganization.prototype, "joinedAt", void 0);

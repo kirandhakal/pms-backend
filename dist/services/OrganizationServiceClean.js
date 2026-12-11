@@ -242,6 +242,8 @@ class OrganizationService {
                 userId: actorId, organizationId,
                 role: role === User_1.UserRole.ADMIN || role === User_1.UserRole.SUPER_ADMIN ? UserOrganization_1.OrgMemberRole.ADMIN : UserOrganization_1.OrgMemberRole.MEMBER,
             });
+            await manager.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+                VALUES($1,$2,$3,'enrollment','Invitation accepted',now(),'applied','{}')`, [organizationId, actorId, actorId]);
             const permissions = this.sanitizePermissions(invite.metadata?.permissions);
             if (permissions.length) {
                 await manager.save(OrganizationPermission_1.OrganizationPermission, permissions.map(permission => ({
@@ -357,6 +359,13 @@ class OrganizationService {
         const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
         if (!member || member.team?.id !== teamId)
             throw new Error("Member not found in organization");
+        if ([User_1.UserRole.SUDO_ADMIN, User_1.UserRole.SUPER_ADMIN].includes(role))
+            throw new Error("Platform roles cannot be assigned here");
+        const organization = await this.organizationRepo.findOneBy({ id: teamId });
+        const membership = await this.userOrganizationRepo.findOneBy({ organizationId: teamId, userId: memberId });
+        if (organization?.ownerId === memberId || membership?.role === UserOrganization_1.OrgMemberRole.OWNER ||
+            [User_1.UserRole.SUDO_ADMIN, User_1.UserRole.SUPER_ADMIN].includes(member.legacyRole))
+            throw new Error("Owner and platform roles are protected");
         member.legacyRole = role;
         const saved = await this.userRepo.save(member);
         await this.activityLogService.log({ action: ActivityLog_1.ActivityAction.MEMBER_ROLE_UPDATED, actorId, targetUserId: memberId, teamId, details: `${saved.email} role changed to ${role}` });
@@ -367,6 +376,10 @@ class OrganizationService {
         const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
         if (!member || member.team?.id !== teamId)
             throw new Error("Member not found in organization");
+        const organization = await this.organizationRepo.findOneBy({ id: teamId });
+        const membership = await this.userOrganizationRepo.findOneBy({ organizationId: teamId, userId: memberId });
+        if (organization?.ownerId === memberId || membership?.role === UserOrganization_1.OrgMemberRole.OWNER)
+            throw new Error("Organization owners are protected");
         member.team = undefined;
         member.organizationId = undefined;
         if (member.legacyRole !== User_1.UserRole.SUDO_ADMIN)

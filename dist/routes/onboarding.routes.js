@@ -1,5 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const OrganizationWorkload_1 = require("../services/OrganizationWorkload");
+const EmploymentService_1 = require("../services/EmploymentService");
+const User_1 = require("../entities/User");
+const ReportArchiveService_1 = require("../services/ReportArchiveService");
+const DepartmentService_1 = require("../services/DepartmentService");
 const express_1 = require("express");
 const crypto_1 = require("crypto");
 const zod_1 = require("zod");
@@ -28,20 +33,28 @@ const profile = zod_1.z.object({
     catch {
         return false;
     } }).default("UTC"),
+    contactEmail: zod_1.z.union([zod_1.z.email(), zod_1.z.literal("")]).default(""),
+    contactPhone: zod_1.z.string().trim().max(80).default(""),
     policy: zod_1.z.enum(["approval", "invitation"]).default("approval")
 });
 const defaults = ["Organization Owner", "Organization Admin", "Project Manager", "Department Head", "Team Lead", "Team Member", "Reviewer", "Viewer"];
 const workgroup = zod_1.z.object({ id: zod_1.z.uuid().optional(), name, departmentIds: zod_1.z.array(zod_1.z.uuid()).max(100), memberIds: zod_1.z.array(zod_1.z.uuid()).max(500), leaderId: zod_1.z.uuid().nullable() });
 const roleInput = zod_1.z.object({ id: zod_1.z.uuid().optional(), name, permissions: zod_1.z.array(zod_1.z.enum(access_1.PermissionKey)).max(50) });
 const inviteInput = zod_1.z.object({ email: zod_1.z.email().optional(), roleId: zod_1.z.uuid().optional() });
-router.post("/", (0, validate_1.validateBody)(profile), async (req, res) => {
-    const { name, slug, description, policy, ...details } = profile.parse(req.body);
+const creation = profile.extend({
+    departments: zod_1.z.array(DepartmentService_1.departmentInput.pick({ name: true, description: true, code: true }).extend({ creatorHead: zod_1.z.boolean().optional() })).max(50).default([]),
+});
+router.post("/", (0, validate_1.validateBody)(creation), async (req, res) => {
+    const { name, slug, description, policy, departments, ...details } = creation.parse(req.body);
     const id = (0, crypto_1.randomUUID)();
     const org = await data_source_1.AppDataSource.transaction(async (m) => {
         await m.insert(Team_1.Team, { id, name, createdById: req.user.id });
         const organization = await m.save(Organization_1.Organization, { id, name, slug: slug ?? ((name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "org") + "-" + id.slice(0, 8)), description, ownerId: req.user.id });
         await m.insert(UserOrganization_1.UserOrganization, { organizationId: id, userId: req.user.id, role: UserOrganization_1.OrgMemberRole.OWNER });
         await m.query("INSERT INTO organization_profiles(org_id,code,policy,details) VALUES($1,$2,$3,$4)", [id, (0, crypto_1.randomBytes)(6).toString("hex").toUpperCase(), policy, details]);
+        for (const { creatorHead, ...department } of departments) {
+            await (0, DepartmentService_1.saveDepartment)(m, id, { ...department, managerId: creatorHead ? req.user.id : null });
+        }
         await m.insert(TeamRole_1.TeamRole, defaults.map(name => ({ organizationId: id, name, isSystem: true })));
         await m.save(ActivityLog_1.ActivityLog, { actor: { id: req.user.id }, team: { id }, action: ActivityLog_1.ActivityAction.ORGANIZATION_CREATED, details: `Created ${name}` });
         return organization;
@@ -61,7 +74,13 @@ router.post("/join-requests", (0, validate_1.validateBody)(zod_1.z.object({ code
 router.use("/:orgId/setup", async (req, res, next) => {
     if (!zod_1.z.uuid().safeParse(req.params.orgId).success)
         throw new errorHandler_1.ApiError("Invalid organization.", 400);
-    const membership = await data_source_1.AppDataSource.getRepository(UserOrganization_1.UserOrganization).findOneBy({ organizationId: String(req.params.orgId), userId: req.user.id });
+    const organizationId = String(req.params.orgId);
+    const selected = req.get("X-Organization-Id");
+    if (selected && selected !== organizationId)
+        throw new errorHandler_1.ApiError("Organization not found", 404);
+    const membership = await data_source_1.AppDataSource.getRepository(UserOrganization_1.UserOrganization).findOneBy({ organizationId, userId: req.user.id, employmentStatus: "active" });
+    if (!await data_source_1.AppDataSource.manager.existsBy(Organization_1.Organization, { id: organizationId, isActive: true }))
+        throw new errorHandler_1.ApiError("Organization not found", 404);
     if (!membership || ![UserOrganization_1.OrgMemberRole.OWNER, UserOrganization_1.OrgMemberRole.ADMIN].includes(membership.role))
         throw new errorHandler_1.ApiError("Organization administrator required.", 403);
     res.locals.owner = membership.role === UserOrganization_1.OrgMemberRole.OWNER;
@@ -70,11 +89,11 @@ router.use("/:orgId/setup", async (req, res, next) => {
 router.get("/:orgId/setup", async (req, res) => {
     const id = req.params.orgId;
     const [profile, departments, teams, roles, members, requests] = await Promise.all([
-        data_source_1.AppDataSource.query("SELECT o.name,o.slug,o.description,p.* FROM organizations o JOIN organization_profiles p ON p.org_id=o.id WHERE o.id=$1", [id]),
+        data_source_1.AppDataSource.query(`SELECT o.name,o.slug,o.description,p.code,p.policy,coalesce(p.details,'{}'::jsonb) AS details FROM organizations o LEFT JOIN organization_profiles p ON p.org_id=o.id WHERE o.id=$1`, [id]),
         data_source_1.AppDataSource.getRepository(Department_1.Department).findBy({ organizationId: id }),
         data_source_1.AppDataSource.query("SELECT * FROM organization_workgroups WHERE org_id=$1 ORDER BY name", [id]),
         data_source_1.AppDataSource.query('SELECT r.id,r.name,coalesce(p.permissions,ARRAY[]::text[]) AS permissions FROM team_roles r LEFT JOIN organization_role_permissions p ON p.role_id=r.id WHERE r."organizationId"=$1 ORDER BY r.name', [id]),
-        data_source_1.AppDataSource.query('SELECT u.id,u.name FROM users u JOIN user_organizations m ON m."userId"=u.id WHERE m."organizationId"=$1 ORDER BY u.name', [id]),
+        data_source_1.AppDataSource.query('SELECT u.id,u.name FROM users u JOIN user_organizations m ON m."userId"=u.id WHERE m."organizationId"=$1 AND m."employmentStatus"=\'active\' AND u."isActive" ORDER BY u.name', [id]),
         data_source_1.AppDataSource.query("SELECT u.id,u.name FROM users u JOIN organization_join_requests r ON r.user_id=u.id WHERE r.org_id=$1 ORDER BY r.requested_at", [id])
     ]);
     res.json({ profile: profile[0], departments, teams, roles, members, requests });
@@ -85,25 +104,59 @@ router.put("/:orgId/setup/profile", (0, validate_1.validateBody)(profile), async
     await data_source_1.AppDataSource.transaction(async (m) => {
         await m.update(Organization_1.Organization, id, { name, slug, description });
         await m.update(Team_1.Team, id, { name });
-        await m.query("UPDATE organization_profiles SET details=$2,policy=$3 WHERE org_id=$1", [id, details, policy]);
+        await m.query(`INSERT INTO organization_profiles(org_id,code,details,policy) VALUES($1,$4,$2,$3)
+            ON CONFLICT(org_id) DO UPDATE SET details=organization_profiles.details || EXCLUDED.details,policy=EXCLUDED.policy`, [id, details, policy, (0, crypto_1.randomBytes)(6).toString("hex").toUpperCase()]);
     });
     res.json({ message: "Saved" });
 });
-router.post("/:orgId/setup/departments", (0, validate_1.validateBody)(zod_1.z.object({ name, id: zod_1.z.uuid().optional() })), async (req, res) => {
-    const repo = data_source_1.AppDataSource.getRepository(Department_1.Department);
-    if (req.body.id) {
-        const result = await repo.update({ id: req.body.id, organizationId: String(req.params.orgId) }, { name: req.body.name.trim() });
-        if (!result.affected)
-            throw new errorHandler_1.ApiError("Department not found", 404);
-    }
-    else
-        await repo.insert({ organizationId: String(req.params.orgId), name: req.body.name.trim() });
-    res.json({ message: "Saved" });
+router.post("/:orgId/setup/departments", (0, validate_1.validateBody)(DepartmentService_1.departmentInput), async (req, res) => {
+    const department = await data_source_1.AppDataSource.transaction(m => (0, DepartmentService_1.saveDepartment)(m, String(req.params.orgId), req.body));
+    res.json(department);
+});
+router.get("/:orgId/setup/departments/:id", async (req, res) => {
+    const id = zod_1.z.uuid().safeParse(req.params.id);
+    if (!id.success)
+        throw new errorHandler_1.ApiError("Invalid department", 400);
+    res.json(await (0, DepartmentService_1.departmentResponsibilities)(data_source_1.AppDataSource.manager, String(req.params.orgId), id.data));
+});
+router.post("/:orgId/setup/departments/:id/archive", (0, validate_1.validateBody)(zod_1.z.object({ replacementId: zod_1.z.uuid().nullable() })), async (req, res) => {
+    const id = zod_1.z.uuid().safeParse(req.params.id);
+    if (!id.success)
+        throw new errorHandler_1.ApiError("Invalid department", 400);
+    const org = String(req.params.orgId);
+    const replacementId = req.body.replacementId;
+    await data_source_1.AppDataSource.transaction(async (m) => {
+        await (0, DepartmentService_1.lockOrganization)(m, org);
+        const preview = await (0, DepartmentService_1.departmentResponsibilities)(m, org, id.data);
+        if (!preview.department.isActive)
+            return;
+        if (replacementId === id.data || (replacementId && !await m.existsBy(Department_1.Department, { id: replacementId, organizationId: org, isActive: true }))) {
+            throw new errorHandler_1.ApiError("Choose a different active department", 400);
+        }
+        if (preview.children.length || preview.tasks.some((task) => task.status !== "Done")) {
+            throw new errorHandler_1.ApiError("Move active child departments and open tasks before archiving", 409);
+        }
+        if (!replacementId && (preview.members.length || preview.teams.length)) {
+            throw new errorHandler_1.ApiError("Choose a replacement department for members and teams", 409);
+        }
+        if (replacementId) {
+            await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,previous,changes)
+                SELECT $1,"userId",$4,'transfer','Department archived',now(),'applied',
+                jsonb_build_object('primaryDepartmentId',$2::uuid),jsonb_build_object('primaryDepartmentId',$3::uuid)
+                FROM user_organizations WHERE "organizationId"=$1 AND "primaryDepartmentId"=$2 AND "employmentStatus"='active'`, [org, id.data, replacementId, req.user.id]);
+            await m.update(UserOrganization_1.UserOrganization, { organizationId: org, primaryDepartmentId: id.data, employmentStatus: "active" }, { primaryDepartmentId: replacementId });
+            await m.query(`UPDATE organization_workgroups SET department_ids=ARRAY(
+                SELECT DISTINCT unnest(array_replace(department_ids,$2::uuid,$3::uuid))
+            ) WHERE org_id=$1 AND $2=ANY(department_ids)`, [org, id.data, replacementId]);
+        }
+        await m.update(Department_1.Department, { id: id.data, organizationId: org }, { isActive: false });
+    });
+    res.json({ message: "Archived" });
 });
 router.post("/:orgId/setup/teams", (0, validate_1.validateBody)(workgroup), async (req, res) => {
     const team = workgroup.parse(req.body), org = req.params.orgId;
     const people = [...new Set([...team.memberIds, ...(team.leaderId ? [team.leaderId] : [])])];
-    const [valid] = await data_source_1.AppDataSource.query(`SELECT NOT EXISTS(SELECT unnest($2::uuid[]) EXCEPT SELECT id FROM departments WHERE "organizationId"=$1)
+    const [valid] = await data_source_1.AppDataSource.query(`SELECT NOT EXISTS(SELECT unnest($2::uuid[]) EXCEPT SELECT id FROM departments WHERE "organizationId"=$1 AND "isActive")
         AND NOT EXISTS(SELECT unnest($3::uuid[]) EXCEPT SELECT "userId" FROM user_organizations WHERE "organizationId"=$1) AS ok`, [org, team.departmentIds, people]);
     if (!valid.ok)
         throw new errorHandler_1.ApiError("Choose departments and members from this organization.", 400);
@@ -139,8 +192,11 @@ router.post("/:orgId/setup/requests/:userId", (0, validate_1.validateBody)(zod_1
         const [, count] = await m.query("DELETE FROM organization_join_requests WHERE org_id=$1 AND user_id=$2", [orgId, userId]);
         if (!count)
             throw new errorHandler_1.ApiError("Request no longer pending", 404);
-        if (req.body.approve)
-            await m.createQueryBuilder().insert().into(UserOrganization_1.UserOrganization).values({ userId, organizationId: orgId, role: UserOrganization_1.OrgMemberRole.MEMBER }).orIgnore().execute();
+        if (req.body.approve && !await m.existsBy(UserOrganization_1.UserOrganization, { userId, organizationId: orgId })) {
+            await m.insert(UserOrganization_1.UserOrganization, { userId, organizationId: orgId, role: UserOrganization_1.OrgMemberRole.MEMBER });
+            await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+                VALUES($1,$2,$3,'enrollment','Joining request approved',now(),'applied','{}')`, [orgId, userId, req.user.id]);
+        }
     });
     res.json({ message: "Request reviewed" });
 });
@@ -164,6 +220,89 @@ router.post("/:orgId/setup/invitations", (0, validate_1.validateBody)(inviteInpu
         catch { /* The same invitation remains available to copy. */ }
     }
     res.status(201).json({ inviteUrl: url.href, emailSent });
+});
+const directoryQuery = zod_1.z.object({ page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), q: zod_1.z.string().trim().max(100).default("") });
+router.get("/:orgId/setup/employees", async (req, res) => {
+    const filter = directoryQuery.safeParse(req.query);
+    if (!filter.success)
+        throw new errorHandler_1.ApiError("Invalid directory filter", 400);
+    const { page, q } = filter.data;
+    const rows = await data_source_1.AppDataSource.query(`SELECT u.id,u.name,u.email,m."joinedAt",m.designation,m.grade,m."employeeIdentifier",m."reportingManagerId",
+        m."primaryDepartmentId",m."employmentStatus",d.name AS department
+        FROM user_organizations m JOIN users u ON u.id=m."userId" LEFT JOIN departments d ON d.id=m."primaryDepartmentId"
+        WHERE m."organizationId"=$1 AND ($2='' OR strpos(lower(u.name),lower($2))>0 OR strpos(lower(u.email),lower($2))>0)
+        ORDER BY u.name,u.id LIMIT 26 OFFSET $3`, [req.params.orgId, q, (page - 1) * 25]);
+    res.json({ rows: rows.slice(0, 25), hasMore: rows.length > 25 });
+});
+router.post("/:orgId/setup/employees", (0, validate_1.validateBody)(zod_1.z.object({ email: zod_1.z.email() })), async (req, res) => {
+    const org = String(req.params.orgId);
+    await data_source_1.AppDataSource.transaction(async (m) => {
+        await (0, DepartmentService_1.lockOrganization)(m, org);
+        const user = await m.createQueryBuilder(User_1.User, "u").where('lower(u.email)=lower(:email) AND u."isActive"', { email: req.body.email }).getOne();
+        if (!user)
+            throw new errorHandler_1.ApiError("No eligible account found for this email", 404);
+        if (await m.existsBy(UserOrganization_1.UserOrganization, { organizationId: org, userId: user.id }))
+            throw new errorHandler_1.ApiError("Account already enrolled", 409);
+        await m.insert(UserOrganization_1.UserOrganization, { organizationId: org, userId: user.id, role: UserOrganization_1.OrgMemberRole.MEMBER });
+        await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+            VALUES($1,$2,$3,'enrollment','Existing account enrolled',now(),'applied','{}')`, [org, user.id, req.user.id]);
+    });
+    res.status(201).json({ message: "Member enrolled" });
+});
+router.get("/:orgId/setup/employees/:userId/assignments", async (req, res) => {
+    const org = String(req.params.orgId), id = String(req.params.userId);
+    if (!zod_1.z.uuid().safeParse(id).success)
+        throw new errorHandler_1.ApiError("Invalid employee", 400);
+    await (0, EmploymentService_1.activeEmployee)(data_source_1.AppDataSource.manager, org, id);
+    res.json(await (0, EmploymentService_1.assignmentPreview)(data_source_1.AppDataSource.manager, org, id));
+});
+router.post("/:orgId/setup/employees/:userId/changes", (0, validate_1.validateBody)(EmploymentService_1.employmentInput), async (req, res) => {
+    const id = String(req.params.userId);
+    if (!zod_1.z.uuid().safeParse(id).success)
+        throw new errorHandler_1.ApiError("Invalid employee", 400);
+    res.status(201).json(await (0, EmploymentService_1.scheduleEmployment)(String(req.params.orgId), id, req.user.id, req.body));
+});
+router.post("/:orgId/setup/changes/:id/cancel", async (req, res) => {
+    const id = String(req.params.id);
+    if (!zod_1.z.uuid().safeParse(id).success)
+        throw new errorHandler_1.ApiError("Invalid change", 400);
+    const [, count] = await data_source_1.AppDataSource.query("UPDATE employment_changes SET status='cancelled' WHERE org_id=$1 AND id=$2 AND status='scheduled' AND effective_at>now()", [req.params.orgId, id]);
+    if (!count)
+        throw new errorHandler_1.ApiError("Future change not found", 404);
+    res.json({ message: "Cancelled" });
+});
+router.get("/:orgId/setup/history", async (req, res) => {
+    const filter = zod_1.z.object({ userId: zod_1.z.uuid().optional(), from: zod_1.z.iso.date().optional(), to: zod_1.z.iso.date().optional(),
+        page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), export: zod_1.z.enum(["csv"]).optional() }).safeParse(req.query);
+    if (!filter.success)
+        throw new errorHandler_1.ApiError("Invalid history filter", 400);
+    if (filter.data.export && !res.locals.owner)
+        throw new errorHandler_1.ApiError("Organization owner required to export", 403);
+    const { userId, from, to, page } = filter.data;
+    const rows = await data_source_1.AppDataSource.query(`SELECT e.*,u.name AS employee,a.name AS actor FROM employment_changes e
+        LEFT JOIN users u ON u.id=e.user_id LEFT JOIN users a ON a.id=e.actor_id
+        WHERE org_id=$1 AND ($2::uuid IS NULL OR user_id=$2) AND ($3::date IS NULL OR effective_at >= $3)
+        AND ($4::date IS NULL OR effective_at < $4::date + 1)
+        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`, [req.params.orgId, userId ?? null, from ?? null, to ?? null, (page - 1) * 25]);
+    if (filter.data.export) {
+        const columns = ["employee", "actor", "kind", "effective_at", "recorded_at", "status", "reason", "previous", "changes"];
+        const csv = [columns.join(","), ...rows.slice(0, 25).map((row) => columns.map(key => (0, ReportArchiveService_1.csvCell)(key === "previous" || key === "changes" ? JSON.stringify(row[key]) : row[key])).join(","))].join("\r\n");
+        res.json({ csv });
+        return;
+    }
+    res.json({ rows: rows.slice(0, 25), hasMore: rows.length > 25 });
+});
+router.get("/:orgId/setup/invitations", async (req, res) => {
+    const rows = await data_source_1.AppDataSource.query(`SELECT id,email,"expiresAt" FROM invitations WHERE organizationid=$1
+        AND status='pending' AND "expiresAt">now() AND NOT coalesce((metadata->>'isLinkInvite')::boolean,false)
+        ORDER BY "createdAt" DESC LIMIT 100`, [req.params.orgId]);
+    res.json(rows);
+});
+router.get("/:orgId/setup/workload", async (req, res) => {
+    const input = OrganizationWorkload_1.organizationWorkloadQuery.safeParse(req.query);
+    if (!input.success)
+        throw new errorHandler_1.ApiError("Choose valid filters and a date range of at most one year", 400);
+    res.json(await (0, OrganizationWorkload_1.organizationWorkload)(String(req.params.orgId), input.data));
 });
 const setupError = (error, _req, res, next) => {
     if (error.code === "23505") {

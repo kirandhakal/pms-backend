@@ -6701,6 +6701,149 @@
                 }
             }
         },
+        "/organizations/{orgId}/setup/departments/{id}": {
+            "get": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "GET /organizations/{orgId}/setup/departments/{id}",
+                "operationId": "get__organizations__orgId__setup_departments__id_",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/departments/{id}/archive": {
+            "post": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "POST /organizations/{orgId}/setup/departments/{id}/archive",
+                "operationId": "post__organizations__orgId__setup_departments__id__archive",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                },
+                "requestBody": {
+                    "description": "Endpoint-specific JSON payload; see server validation for fields not yet modeled.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/organizations/{orgId}/setup/teams": {
             "post": {
                 "tags": [
@@ -6981,6 +7124,523 @@
                                 "additionalProperties": true
                             }
                         }
+                    }
+                }
+            },
+            "get": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "GET /organizations/{orgId}/setup/invitations",
+                "operationId": "get__organizations__orgId__setup_invitations",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/employees": {
+            "get": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "GET /organizations/{orgId}/setup/employees",
+                "operationId": "get__organizations__orgId__setup_employees",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "POST /organizations/{orgId}/setup/employees",
+                "operationId": "post__organizations__orgId__setup_employees",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                },
+                "requestBody": {
+                    "description": "Endpoint-specific JSON payload; see server validation for fields not yet modeled.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/employees/{userId}/assignments": {
+            "get": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "GET /organizations/{orgId}/setup/employees/{userId}/assignments",
+                "operationId": "get__organizations__orgId__setup_employees__userId__assignments",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/employees/{userId}/changes": {
+            "post": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "POST /organizations/{orgId}/setup/employees/{userId}/changes",
+                "operationId": "post__organizations__orgId__setup_employees__userId__changes",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                },
+                "requestBody": {
+                    "description": "Endpoint-specific JSON payload; see server validation for fields not yet modeled.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/changes/{id}/cancel": {
+            "post": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "POST /organizations/{orgId}/setup/changes/{id}/cancel",
+                "operationId": "post__organizations__orgId__setup_changes__id__cancel",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                },
+                "requestBody": {
+                    "description": "Endpoint-specific JSON payload; see server validation for fields not yet modeled.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/history": {
+            "get": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "GET /organizations/{orgId}/setup/history",
+                "operationId": "get__organizations__orgId__setup_history",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
+                    }
+                }
+            }
+        },
+        "/organizations/{orgId}/setup/workload": {
+            "get": {
+                "tags": [
+                    "organizations"
+                ],
+                "summary": "GET /organizations/{orgId}/setup/workload",
+                "operationId": "get__organizations__orgId__setup_workload",
+                "description": "Route: routes/onboarding.routes.ts. Responses follow the existing endpoint contract. Authentication and resource permissions are enforced by the server.",
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "orgId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Organization-Id",
+                        "in": "header",
+                        "required": false,
+                        "description": "Selected organization UUID. Membership and resource permissions are checked by the server.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid input or workspace"
+                    },
+                    "401": {
+                        "description": "Missing or invalid session"
+                    },
+                    "403": {
+                        "description": "Insufficient permission"
+                    },
+                    "404": {
+                        "description": "Resource not found"
+                    },
+                    "409": {
+                        "description": "Conflict or stale version"
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded"
+                    },
+                    "2XX": {
+                        "description": "Successful operation; response shape is endpoint-specific."
                     }
                 }
             }

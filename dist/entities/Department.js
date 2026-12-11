@@ -31,6 +31,14 @@ __decorate([
     __metadata("design:type", String)
 ], Department.prototype, "description", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: "varchar", length: 40, nullable: true }),
+    __metadata("design:type", Object)
+], Department.prototype, "code", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", Object)
+], Department.prototype, "parentId", void 0);
+__decorate([
     (0, typeorm_1.ManyToOne)(() => Organization_1.Organization, (organization) => organization.departments, { onDelete: "CASCADE" }),
     (0, typeorm_1.JoinColumn)({ name: "organizationId" }),
     __metadata("design:type", Organization_1.Organization)
@@ -46,8 +54,8 @@ __decorate([
     __metadata("design:type", User_1.User)
 ], Department.prototype, "manager", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ nullable: true }),
-    __metadata("design:type", String)
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", Object)
 ], Department.prototype, "managerId", void 0);
 __decorate([
     (0, typeorm_1.OneToMany)(() => User_1.User, (user) => user.department),
