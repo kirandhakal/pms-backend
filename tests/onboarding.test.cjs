@@ -76,7 +76,7 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     assert.equal(scheduled.status,'scheduled');
     await db.query("UPDATE employment_changes SET effective_at=now()-interval '1 second' WHERE id=$1",[scheduled.id]);
     const {applyScheduledEmployment}=require('../dist/services/EmploymentService');
-    await applyScheduledEmployment();
+    await Promise.all([applyScheduledEmployment(),applyScheduledEmployment()]);
     await request(owner,'POST',employeePath+'/changes',{
       kind:'promotion',changes:{designation:'Lead Designer',grade:'L2'},reason:'Promotion',
     },201);
@@ -144,6 +144,30 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     await request(member,'POST',path+'/departments',{name:'Unauthorized department'},403);
     await request(owner,'PUT','/'+org.id+'/members/'+member+'/permissions',{permissions:[]});
     await request(member,'GET',path+'/history',undefined,403);
+    const foreign=await request(owner,'POST','/',{name:'Second workspace',departments:[{name:'Foreign department'}]},201);
+    const foreignSetup=await request(owner,'GET','/'+foreign.id+'/setup');
+    const latest=await request(owner,'GET',employeePath+'/assignments');
+    await request(owner,'POST',employeePath+'/changes',{
+      kind:'transfer',changes:{primaryDepartmentId:foreignSetup.departments[0].id},
+      reason:'Cross-organization reference',keepAssignments:true,assignmentVersion:latest.version,
+    },400);
+    await request(owner,'POST',path+'/departments/'+design.id+'/archive',{replacementId:null},409);
+    await request(owner,'POST',path+'/departments/'+design.id+'/archive',{replacementId:setup.departments[0].id});
+    const archived=await request(owner,'GET',path+'/departments/'+design.id);
+    assert.equal(archived.department.isActive,false);
+    assert.equal((await request(owner,'GET',path+'/employees')).rows.find(row=>row.id===member).primaryDepartmentId,setup.departments[0].id);
+    const stale=await request(owner,'POST',employeePath+'/changes',{
+      kind:'promotion',changes:{designation:'Scheduled title'},reason:'Schedule before a competing change',
+      effectiveAt:new Date(Date.now()+60000).toISOString(),
+    },201);
+    await request(owner,'POST',employeePath+'/changes',{
+      kind:'promotion',changes:{designation:'Current title'},reason:'Competing update',
+    },201);
+    await db.query("UPDATE employment_changes SET effective_at=now()-interval '1 second' WHERE id=$1",[stale.id]);
+    await applyScheduledEmployment();
+    const conflict=(await request(owner,'GET',path+'/history?kind=promotion')).rows.find(row=>row.id===stale.id);
+    assert.equal(conflict.status,'conflict');
+    assert.equal((await request(owner,'GET',path+'/employees')).rows.find(row=>row.id===member).designation,'Current title');
     const next=await request(owner,'POST',employeePath+'/changes',{
       kind:'promotion',changes:{designation:'Principal Designer'},reason:'Planned designation',
       effectiveAt:new Date(Date.now()+60000).toISOString(),
