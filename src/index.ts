@@ -1,3 +1,4 @@
+import { applyScheduledEmployment } from "./services/EmploymentService";
 import { docsRouter } from "./docs/router";
 import {runReportSchedules} from "./services/ReportArchiveService";
 import { rateLimit } from './middlewares/rateLimit';
@@ -46,7 +47,9 @@ AppDataSource.initialize()
         const reports=setInterval(async()=>{
             if(generatingReports)return;
             generatingReports=true;
-            try{await runReportSchedules();}catch(error){console.error('Scheduled report generation failed',error);}finally{generatingReports=false;}
+            try{await Promise.allSettled([runReportSchedules(),applyScheduledEmployment()]).then(results=>{
+                for (const result of results) if(result.status==="rejected") console.error("Scheduled job failed",result.reason);
+            });}catch(error){console.error('Scheduled report generation failed',error);}finally{generatingReports=false;}
         },60000);
         reports.unref();
         const server = createServer(app);

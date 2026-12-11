@@ -43,6 +43,24 @@ export class UserOrganization {
     @Column({ type: "enum", enum: OrgMemberRole, default: OrgMemberRole.MEMBER })
     role!: OrgMemberRole;
 
+    @Column({ type: "uuid", nullable: true })
+    primaryDepartmentId!: string | null;
+
+    @Column({ type: "varchar", length: 80, nullable: true })
+    employeeIdentifier!: string | null;
+
+    @Column({ type: "varchar", length: 100, nullable: true })
+    designation!: string | null;
+
+    @Column({ type: "varchar", length: 80, nullable: true })
+    grade!: string | null;
+
+    @Column({ type: "uuid", nullable: true })
+    reportingManagerId!: string | null;
+
+    @Column({ type: "varchar", length: 20, default: "active" })
+    employmentStatus!: "active" | "inactive";
+
     @CreateDateColumn()
     joinedAt!: Date;
 }

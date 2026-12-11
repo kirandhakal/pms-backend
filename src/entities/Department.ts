@@ -35,6 +35,12 @@ export class Department {
     @Column({ type: "text", nullable: true })
     description?: string;
 
+    @Column({ type: "varchar", length: 40, nullable: true })
+    code!: string | null;
+
+    @Column({ type: "uuid", nullable: true })
+    parentId!: string | null;
+
     @ManyToOne(() => Organization, (organization) => organization.departments, { onDelete: "CASCADE" })
     @JoinColumn({ name: "organizationId" })
     organization!: Organization;
@@ -47,8 +53,8 @@ export class Department {
     @JoinColumn({ name: "managerId" })
     manager?: User;
 
-    @Column({ nullable: true })
-    managerId?: string;
+    @Column({ type: "uuid", nullable: true })
+    managerId!: string | null;
 
     @OneToMany(() => User, (user) => user.department)
     members!: User[];
