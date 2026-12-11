@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.organizationService = exports.OrganizationService = void 0;
 const crypto_1 = __importDefault(require("crypto"));
+const ProjectAccess_1 = require("./ProjectAccess");
 const typeorm_1 = require("typeorm");
 const data_source_1 = require("../config/data-source");
 const Team_1 = require("../entities/Team");
@@ -34,25 +35,27 @@ class OrganizationService {
         this.organizationRepo = data_source_1.AppDataSource.getRepository(Organization_1.Organization);
         this.userOrganizationRepo = data_source_1.AppDataSource.getRepository(UserOrganization_1.UserOrganization);
     }
-    async ensureTeamMember(actorId, teamId) {
-        const actor = await this.userRepo.findOne({ where: { id: actorId }, relations: ["team"] });
-        if (!actor)
-            throw new Error("Actor user not found");
-        if (actor.team?.id !== teamId)
-            throw new Error("You do not belong to this organization");
-        return actor;
-    }
     async ensureMemberManager(actorId, teamId) {
-        const actor = await this.ensureTeamMember(actorId, teamId);
-        const canManageMembers = await this.permissionService.userHasPermission(actor, access_1.PermissionKey.MEMBER_MANAGE);
-        if (!canManageMembers)
+        const access = await (0, ProjectAccess_1.organizationAccess)(actorId, teamId);
+        const grant = await this.permissionRepo.existsBy({ team: { id: teamId }, user: { id: actorId }, permission: access_1.PermissionKey.MEMBER_MANAGE });
+        if (!access.admin && !grant)
             throw new Error("You do not have permission to manage members");
-        return actor;
+        return access.user;
     }
-    ensureCreatorCanAssignSensitivePermissions(actor, permissions) {
-        const includesSensitive = permissions.some((permission) => access_1.CREATOR_CONTROLLED_PERMISSIONS.has(permission));
-        if (includesSensitive && actor.legacyRole !== User_1.UserRole.SUPER_ADMIN && actor.legacyRole !== User_1.UserRole.SUDO_ADMIN) {
-            throw new Error("Only the organization creator can assign project and team visibility permissions");
+    async assertRoleAssignment(actorId, teamId, role, permissions = [], teamRoleId) {
+        if (!Object.values(User_1.UserRole).includes(role) || [User_1.UserRole.SUDO_ADMIN, User_1.UserRole.SUPER_ADMIN].includes(role)) {
+            throw new Error("Invalid organization role");
+        }
+        const access = await (0, ProjectAccess_1.organizationAccess)(actorId, teamId);
+        const grant = await this.permissionRepo.existsBy({ team: { id: teamId }, user: { id: actorId }, permission: access_1.PermissionKey.ROLE_ASSIGN });
+        if ((role !== User_1.UserRole.MEMBER || permissions.length || teamRoleId) && access.role !== "OWNER" && !grant) {
+            throw new Error("Role assignment permission required");
+        }
+        if ((role === User_1.UserRole.ADMIN || permissions.some(permission => access_1.CREATOR_CONTROLLED_PERMISSIONS.has(permission))) && access.role !== "OWNER") {
+            throw new Error("Organization owner permission required");
+        }
+        if (teamRoleId && !await data_source_1.AppDataSource.getRepository(TeamRole_1.TeamRole).existsBy({ id: teamRoleId, organizationId: teamId })) {
+            throw new Error("Role does not belong to this organization");
         }
     }
     async searchOrganizations(query) {
@@ -131,7 +134,7 @@ class OrganizationService {
      */
     async addExistingUser(actorId, teamId, userId, role = User_1.UserRole.MEMBER, permissions = [], teamRoleId) {
         const actor = await this.ensureMemberManager(actorId, teamId);
-        this.ensureCreatorCanAssignSensitivePermissions(actor, permissions);
+        await this.assertRoleAssignment(actorId, teamId, role, permissions, teamRoleId);
         const team = await this.teamRepo.findOne({ where: { id: teamId } });
         if (!team)
             throw new Error("Organization not found");
@@ -143,19 +146,15 @@ class OrganizationService {
         });
         if (existingMembership)
             throw new Error("User is already a member of this organization");
-        user.team = team;
-        user.organizationId = team.id;
-        if (user.legacyRole !== User_1.UserRole.SUPER_ADMIN && user.legacyRole !== User_1.UserRole.SUDO_ADMIN) {
-            user.legacyRole = role;
-        }
-        const savedUser = await this.userRepo.save(user);
-        await this.userOrganizationRepo.save(this.userOrganizationRepo.create({
-            userId: savedUser.id,
-            organizationId: team.id,
-            role: role === User_1.UserRole.SUPER_ADMIN || role === User_1.UserRole.ADMIN
-                ? UserOrganization_1.OrgMemberRole.ADMIN
-                : UserOrganization_1.OrgMemberRole.MEMBER,
-        }));
+        if (!user.isActive)
+            throw new Error("User is inactive");
+        const savedUser = user;
+        await data_source_1.AppDataSource.transaction(async (manager) => {
+            await manager.insert(UserOrganization_1.UserOrganization, { userId, organizationId: teamId,
+                role: role === User_1.UserRole.ADMIN ? UserOrganization_1.OrgMemberRole.ADMIN : UserOrganization_1.OrgMemberRole.MEMBER });
+            await manager.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,changes)
+                VALUES($1,$2,$3,'enrollment','Existing account enrolled',now(),'applied','{}')`, [teamId, userId, actorId]);
+        });
         const validPermissions = this.sanitizePermissions(permissions);
         if (validPermissions.length > 0) {
             await this.applyPermissions(actorId, teamId, savedUser.id, validPermissions);
@@ -184,8 +183,8 @@ class OrganizationService {
     async createInviteLink(actorId, teamId, options = {}) {
         const actor = await this.ensureMemberManager(actorId, teamId);
         const permissions = this.sanitizePermissions(options.permissions);
-        this.ensureCreatorCanAssignSensitivePermissions(actor, permissions);
         const role = options.role || User_1.UserRole.MEMBER;
+        await this.assertRoleAssignment(actorId, teamId, role, permissions, options.teamRoleId);
         const token = crypto_1.default.randomBytes(32).toString("hex");
         const expiresAt = new Date();
         expiresAt.setHours(expiresAt.getHours() + (options.expiresInHours ?? 168)); // 7 days default
@@ -289,7 +288,7 @@ class OrganizationService {
     async inviteMember(actorId, teamId, email, role, permissions = [], teamRoleId) {
         const actor = await this.ensureMemberManager(actorId, teamId);
         const validPermissions = this.sanitizePermissions(permissions);
-        this.ensureCreatorCanAssignSensitivePermissions(actor, validPermissions);
+        await this.assertRoleAssignment(actorId, teamId, role, validPermissions, teamRoleId);
         const token = crypto_1.default.randomBytes(32).toString("hex");
         const expiresAt = new Date();
         expiresAt.setHours(expiresAt.getHours() + 48);
@@ -323,19 +322,15 @@ class OrganizationService {
     }
     async addMemberManually(actorId, teamId, name, email, role) {
         await this.ensureMemberManager(actorId, teamId);
+        await this.assertRoleAssignment(actorId, teamId, role);
         const team = await this.teamRepo.findOne({ where: { id: teamId } });
         if (!team)
             throw new Error("Organization not found");
         const existingUser = await this.userRepo.findOne({ where: { email }, relations: ["team"] });
         let savedUser;
-        if (existingUser) {
-            existingUser.fullName = name || existingUser.fullName;
-            existingUser.legacyRole = role;
-            existingUser.team = team;
-            existingUser.organizationId = team.id;
-            savedUser = await this.userRepo.save(existingUser);
-        }
-        else {
+        if (existingUser)
+            return this.addExistingUser(actorId, teamId, existingUser.id, role);
+        {
             const tempPassword = crypto_1.default.randomBytes(8).toString("hex");
             const hashedPassword = await (0, auth_1.hashPassword)(tempPassword);
             const createdUser = this.userRepo.create({ fullName: name, email, password: hashedPassword, legacyRole: role, team, organizationId: team.id });
@@ -356,6 +351,9 @@ class OrganizationService {
     }
     async updateMemberRole(actorId, teamId, memberId, role) {
         const actor = await this.ensureMemberManager(actorId, teamId);
+        await this.assertRoleAssignment(actorId, teamId, role);
+        if ((await (0, ProjectAccess_1.organizationAccess)(actorId, teamId)).role !== "OWNER")
+            throw new Error("Organization owner permission required");
         const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
         if (!member || member.team?.id !== teamId)
             throw new Error("Member not found in organization");
@@ -393,7 +391,10 @@ class OrganizationService {
         const team = await this.teamRepo.findOne({ where: { id: teamId }, relations: ["members"] });
         if (!team)
             throw new Error("Organization not found");
-        return team.members;
+        const members = await this.userOrganizationRepo.find({
+            where: { organizationId: teamId, employmentStatus: "active" }, relations: ["user"],
+        });
+        return [...new Map([...team.members, ...members.map(member => member.user)].filter(user => user.isActive).map(user => [user.id, user])).values()];
     }
     async getActivity(teamId, limit = 50) {
         await this.teamRepo.findOneOrFail({ where: { id: teamId } });
@@ -410,7 +411,7 @@ class OrganizationService {
     }
     async setMemberPermissions(actorId, teamId, memberId, permissions) {
         const actor = await this.ensureMemberManager(actorId, teamId);
-        this.ensureCreatorCanAssignSensitivePermissions(actor, permissions);
+        await this.assertRoleAssignment(actorId, teamId, User_1.UserRole.MEMBER, permissions);
         const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
         if (!member || member.team?.id !== teamId)
             throw new Error("Member not found in organization");

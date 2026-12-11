@@ -35,6 +35,8 @@ const profile = zod_1.z.object({
     } }).default("UTC"),
     contactEmail: zod_1.z.union([zod_1.z.email(), zod_1.z.literal("")]).default(""),
     contactPhone: zod_1.z.string().trim().max(80).default(""),
+    workingHours: zod_1.z.number().min(0).max(24).optional(),
+    workingDays: zod_1.z.array(zod_1.z.number().int().min(0).max(6)).max(7).refine(days => new Set(days).size === days.length).optional(),
     policy: zod_1.z.enum(["approval", "invitation"]).default("approval")
 });
 const defaults = ["Organization Owner", "Organization Admin", "Project Manager", "Department Head", "Team Lead", "Team Member", "Reviewer", "Viewer"];
@@ -49,7 +51,7 @@ router.post("/", (0, validate_1.validateBody)(creation), async (req, res) => {
     const id = (0, crypto_1.randomUUID)();
     const org = await data_source_1.AppDataSource.transaction(async (m) => {
         await m.insert(Team_1.Team, { id, name, createdById: req.user.id });
-        const organization = await m.save(Organization_1.Organization, { id, name, slug: slug ?? ((name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "org") + "-" + id.slice(0, 8)), description, ownerId: req.user.id });
+        const organization = await m.save(Organization_1.Organization, { id, name, slug: slug ?? ((name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "org") + "-" + id.slice(0, 8)), description, settings: { branding: { logo: details.logo } }, ownerId: req.user.id });
         await m.insert(UserOrganization_1.UserOrganization, { organizationId: id, userId: req.user.id, role: UserOrganization_1.OrgMemberRole.OWNER });
         await m.query("INSERT INTO organization_profiles(org_id,code,policy,details) VALUES($1,$2,$3,$4)", [id, (0, crypto_1.randomBytes)(6).toString("hex").toUpperCase(), policy, details]);
         for (const { creatorHead, ...department } of departments) {
@@ -88,21 +90,25 @@ router.use("/:orgId/setup", async (req, res, next) => {
 });
 router.get("/:orgId/setup", async (req, res) => {
     const id = req.params.orgId;
-    const [profile, departments, teams, roles, members, requests] = await Promise.all([
+    const [profile, departments, teams, roles, members, requests, projects] = await Promise.all([
         data_source_1.AppDataSource.query(`SELECT o.name,o.slug,o.description,p.code,p.policy,coalesce(p.details,'{}'::jsonb) AS details FROM organizations o LEFT JOIN organization_profiles p ON p.org_id=o.id WHERE o.id=$1`, [id]),
         data_source_1.AppDataSource.getRepository(Department_1.Department).findBy({ organizationId: id }),
         data_source_1.AppDataSource.query("SELECT * FROM organization_workgroups WHERE org_id=$1 ORDER BY name", [id]),
         data_source_1.AppDataSource.query('SELECT r.id,r.name,coalesce(p.permissions,ARRAY[]::text[]) AS permissions FROM team_roles r LEFT JOIN organization_role_permissions p ON p.role_id=r.id WHERE r."organizationId"=$1 ORDER BY r.name', [id]),
         data_source_1.AppDataSource.query('SELECT u.id,u.name FROM users u JOIN user_organizations m ON m."userId"=u.id WHERE m."organizationId"=$1 AND m."employmentStatus"=\'active\' AND u."isActive" ORDER BY u.name', [id]),
-        data_source_1.AppDataSource.query("SELECT u.id,u.name FROM users u JOIN organization_join_requests r ON r.user_id=u.id WHERE r.org_id=$1 ORDER BY r.requested_at", [id])
+        data_source_1.AppDataSource.query("SELECT u.id,u.name FROM users u JOIN organization_join_requests r ON r.user_id=u.id WHERE r.org_id=$1 ORDER BY r.requested_at", [id]),
+        data_source_1.AppDataSource.query('SELECT id,name FROM projects WHERE "teamId"=$1 ORDER BY name', [id])
     ]);
-    res.json({ profile: profile[0], departments, teams, roles, members, requests });
+    res.json({ profile: profile[0], departments, teams, roles, members, requests, projects });
 });
 router.put("/:orgId/setup/profile", (0, validate_1.validateBody)(profile), async (req, res) => {
     const { name, slug, description, policy, ...details } = profile.parse(req.body);
     const id = req.params.orgId;
     await data_source_1.AppDataSource.transaction(async (m) => {
-        await m.update(Organization_1.Organization, id, { name, slug, description });
+        const current = await (0, DepartmentService_1.lockOrganization)(m, String(id));
+        await m.update(Organization_1.Organization, id, { name, slug, description, settings: {
+                ...current.settings, branding: { ...current.settings?.branding, logo: details.logo },
+            } });
         await m.update(Team_1.Team, id, { name });
         await m.query(`INSERT INTO organization_profiles(org_id,code,details,policy) VALUES($1,$4,$2,$3)
             ON CONFLICT(org_id) DO UPDATE SET details=organization_profiles.details || EXCLUDED.details,policy=EXCLUDED.policy`, [id, details, policy, (0, crypto_1.randomBytes)(6).toString("hex").toUpperCase()]);
@@ -299,10 +305,18 @@ router.get("/:orgId/setup/invitations", async (req, res) => {
     res.json(rows);
 });
 router.get("/:orgId/setup/workload", async (req, res) => {
-    const input = OrganizationWorkload_1.organizationWorkloadQuery.safeParse(req.query);
+    const input = OrganizationWorkload_1.organizationWorkloadQuery.and(zod_1.z.object({ export: zod_1.z.enum(["csv"]).optional() })).safeParse(req.query);
     if (!input.success)
         throw new errorHandler_1.ApiError("Choose valid filters and a date range of at most one year", 400);
-    res.json(await (0, OrganizationWorkload_1.organizationWorkload)(String(req.params.orgId), input.data));
+    if (input.data.export && !res.locals.owner)
+        throw new errorHandler_1.ApiError("Organization owner required to export", 403);
+    const report = await (0, OrganizationWorkload_1.organizationWorkload)(String(req.params.orgId), input.data);
+    if (input.data.export) {
+        const csv = ["Employee,Department,Available hours,Allocated hours,Utilization %",
+            ...report.rows.map((row) => [row.name, row.department, row.available, row.allocated, row.utilization].map(ReportArchiveService_1.csvCell).join(","))].join("\r\n");
+        return res.json({ csv });
+    }
+    res.json(report);
 });
 const setupError = (error, _req, res, next) => {
     if (error.code === "23505") {

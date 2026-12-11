@@ -14,9 +14,13 @@ export async function organizationWorkload(org: string, filters: z.infer<typeof 
     const {from,to,department,team,project,employee}=filters;
     const [people,projectRows,exceptions,settings] = await Promise.all([
         db.query(`SELECT u.id,u.name,d.name AS department,m."joinedAt"::date::text AS joined,
-            coalesce(c.hours,8) AS hours,coalesce(c.days,ARRAY[1,2,3,4,5]) AS days
+            coalesce(c.hours,(p.details->>'workingHours')::numeric,8) AS hours,
+            coalesce(c.days,CASE WHEN p.details ? 'workingDays' THEN ARRAY(
+                SELECT jsonb_array_elements_text(p.details->'workingDays')::int
+            ) END,ARRAY[1,2,3,4,5]) AS days
             FROM user_organizations m JOIN users u ON u.id=m."userId"
             LEFT JOIN departments d ON d.id=m."primaryDepartmentId"
+            LEFT JOIN organization_profiles p ON p.org_id=$1
             LEFT JOIN member_capacity c ON c.organization_id=$1 AND c.user_id=u.id
             WHERE m."organizationId"=$1 AND m."employmentStatus"='active' AND u."isActive"
             AND ($2::uuid IS NULL OR m."primaryDepartmentId"=$2)
