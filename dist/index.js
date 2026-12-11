@@ -42,26 +42,25 @@ app.use(errorHandler_1.errorHandler);
 data_source_1.AppDataSource.initialize()
     .then(() => {
     console.log("Data Source has been initialized!");
-    let generatingReports = false;
-    const reports = setInterval(async () => {
-        if (generatingReports)
-            return;
-        generatingReports = true;
-        try {
-            await Promise.allSettled([(0, ReportArchiveService_1.runReportSchedules)(), (0, EmploymentService_1.applyScheduledEmployment)()]).then(results => {
-                for (const result of results)
-                    if (result.status === "rejected")
-                        console.error("Scheduled job failed", result.reason);
-            });
-        }
-        catch (error) {
-            console.error('Scheduled report generation failed', error);
-        }
-        finally {
-            generatingReports = false;
-        }
-    }, 60000);
-    reports.unref();
+    for (const [name, run] of [["report", ReportArchiveService_1.runReportSchedules], ["employment", EmploymentService_1.applyScheduledEmployment]]) {
+        let running = false;
+        const tick = async () => {
+            if (running)
+                return;
+            running = true;
+            try {
+                await run();
+            }
+            catch (error) {
+                console.error(`Scheduled ${name} job failed`, error);
+            }
+            finally {
+                running = false;
+            }
+        };
+        void tick();
+        setInterval(tick, 60000).unref();
+    }
     const server = (0, http_1.createServer)(app);
     (0, chat_1.attachChat)(server);
     server.listen(PORT, () => {

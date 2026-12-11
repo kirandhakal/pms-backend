@@ -9,6 +9,9 @@ export class OrganizationEmployees1798300000000 implements MigrationInterface {
             ADD COLUMN "employeeIdentifier" varchar(80), ADD COLUMN designation varchar(100),
             ADD COLUMN grade varchar(80), ADD COLUMN "reportingManagerId" uuid REFERENCES users(id),
             ADD COLUMN "employmentStatus" varchar(20) NOT NULL DEFAULT 'active';
+            UPDATE user_organizations membership SET "primaryDepartmentId"=department.id
+                FROM users employee JOIN departments department ON department.id=employee."departmentId"
+                WHERE membership."userId"=employee.id AND membership."organizationId"=department."organizationId";
             CREATE UNIQUE INDEX employee_identifier ON user_organizations ("organizationId", lower("employeeIdentifier"))
                 WHERE "employeeIdentifier" IS NOT NULL;
             CREATE TABLE employment_changes (
