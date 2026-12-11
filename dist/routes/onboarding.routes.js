@@ -190,7 +190,7 @@ router.post("/:orgId/setup/departments/:id/archive", requireSetup(access_1.Permi
             await m.update(UserOrganization_1.UserOrganization, { organizationId: org, primaryDepartmentId: id.data, employmentStatus: "active" }, { primaryDepartmentId: replacementId });
             await m.query(`UPDATE organization_workgroups SET department_ids=ARRAY(
                 SELECT DISTINCT unnest(array_replace(department_ids,$2::uuid,$3::uuid))
-            ) WHERE org_id=$1 AND $2=ANY(department_ids)`, [org, id.data, replacementId]);
+            ) WHERE org_id=$1 AND archived_at IS NULL AND $2=ANY(department_ids)`, [org, id.data, replacementId]);
         }
         await m.update(Department_1.Department, { id: id.data, organizationId: org }, { isActive: false });
     });
@@ -207,7 +207,7 @@ router.post("/:orgId/setup/teams", requireSetup(access_1.PermissionKey.EMPLOYEE_
         if (!valid.ok)
             throw new errorHandler_1.ApiError("Choose active departments and members from this organization.", 400);
         const params = [org, team.name, team.departmentIds, team.leaderId, people];
-        const [previous] = team.id ? await m.query("SELECT member_ids,leader_id FROM organization_workgroups WHERE org_id=$1 AND id=$2", [org, team.id]) : [];
+        const [previous] = team.id ? await m.query("SELECT member_ids,leader_id FROM organization_workgroups WHERE org_id=$1 AND id=$2 AND archived_at IS NULL", [org, team.id]) : [];
         if (team.id && !previous)
             throw new errorHandler_1.ApiError("Team not found", 404);
         let teamId = team.id;
@@ -221,6 +221,22 @@ router.post("/:orgId/setup/teams", requireSetup(access_1.PermissionKey.EMPLOYEE_
         await (0, EmploymentService_1.recordTeamChange)(m, org, teamId, req.user.id, { members: previous?.member_ids ?? [], leader: previous?.leader_id ?? null }, { members: people, leader: team.leaderId });
     });
     res.json({ message: "Saved" });
+});
+router.post("/:orgId/setup/teams/:id/archive", requireSetup(access_1.PermissionKey.EMPLOYEE_ASSIGN), async (req, res) => {
+    const org = String(req.params.orgId), id = zod_1.z.uuid().safeParse(req.params.id);
+    if (!id.success)
+        throw new errorHandler_1.ApiError("Invalid team", 400);
+    await data_source_1.AppDataSource.transaction(async (m) => {
+        await (0, DepartmentService_1.lockOrganization)(m, org);
+        const [team] = await m.query("SELECT member_ids,leader_id,archived_at FROM organization_workgroups WHERE org_id=$1 AND id=$2", [org, id.data]);
+        if (!team)
+            throw new errorHandler_1.ApiError("Team not found", 404);
+        if (team.archived_at)
+            return;
+        await m.query("UPDATE organization_workgroups SET archived_at=now() WHERE org_id=$1 AND id=$2", [org, id.data]);
+        await (0, EmploymentService_1.recordTeamChange)(m, org, id.data, req.user.id, { members: team.member_ids, leader: team.leader_id }, { members: [], leader: null });
+    });
+    res.json({ message: "Archived" });
 });
 router.post("/:orgId/setup/roles", requireSetup(access_1.PermissionKey.ROLE_ASSIGN), (0, validate_1.validateBody)(roleInput), async (req, res) => {
     const input = roleInput.parse(req.body), organizationId = String(req.params.orgId);
@@ -341,7 +357,7 @@ router.post("/:orgId/setup/changes/:id/cancel", async (req, res) => {
     const [change] = await data_source_1.AppDataSource.query("SELECT kind FROM employment_changes WHERE org_id=$1 AND id=$2", [req.params.orgId, id]);
     if (!change || !res.locals.can((0, EmploymentService_1.employmentPermission)(change.kind)))
         throw new errorHandler_1.ApiError("Organization permission required", 403);
-    const [, count] = await data_source_1.AppDataSource.query("UPDATE employment_changes SET status='cancelled' WHERE org_id=$1 AND id=$2 AND status='scheduled' AND effective_at>now()", [req.params.orgId, id]);
+    const [, count] = await data_source_1.AppDataSource.query("UPDATE employment_changes SET status='cancelled',resolved_at=now(),resolved_by=$3 WHERE org_id=$1 AND id=$2 AND status='scheduled' AND effective_at>now()", [req.params.orgId, id, req.user.id]);
     if (!count)
         throw new errorHandler_1.ApiError("Future change not found", 404);
     res.json({ message: "Cancelled" });

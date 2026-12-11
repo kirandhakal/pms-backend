@@ -35,7 +35,7 @@ export async function planningOptions(user:string,org:string){
     const [templates,departments,teams]=await Promise.all([
         db.query("SELECT * FROM project_methodologies ORDER BY name"),
         db.query('SELECT id,name FROM departments WHERE "organizationId"=$1 AND "isActive" ORDER BY name',[org]),
-        db.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 ORDER BY name",[org])
+        db.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND archived_at IS NULL ORDER BY name",[org])
     ]);
     return {templates,departments,teams};
 }
@@ -43,7 +43,7 @@ export async function savePlan(m:EntityManager,project:Project,plan:Plan,actor:s
     const org=project.teamId;
     const departments=await m.query('SELECT id,name FROM departments WHERE id=ANY($1::uuid[]) AND "organizationId"=$2 AND "isActive"',[plan.departmentIds,org]);
     const existingIds=plan.teams.flatMap(t=>t.id?[t.id]:[]);
-    const teams=await m.query("SELECT id,name,member_ids FROM organization_workgroups WHERE id=ANY($1::uuid[]) AND org_id=$2",[existingIds,org]);
+    const teams=await m.query("SELECT id,name,member_ids FROM organization_workgroups WHERE id=ANY($1::uuid[]) AND org_id=$2 AND archived_at IS NULL",[existingIds,org]);
     if(departments.length!==plan.departmentIds.length || teams.length!==existingIds.length)throw new ApiError("Choose teams and departments from this organization.",400);
     const people=[...new Set<string>(teams.flatMap((t:{member_ids:string[]})=>t.member_ids))];
     if(people.length){

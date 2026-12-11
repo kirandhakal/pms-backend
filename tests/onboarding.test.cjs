@@ -92,6 +92,10 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     assert.equal(teams.length,2);
     const teamHistory=await request(owner,'GET',path+'/history?teamId='+teams[0].id);
     assert.equal(teamHistory.rows[0].changes.isMember,true);
+    await request(owner,'POST',path+'/teams/'+teams[0].id+'/archive',{});
+    const archivedTeamHistory=await request(owner,'GET',path+'/history?teamId='+teams[0].id);
+    assert.equal(archivedTeamHistory.rows[0].changes.isMember,false);
+    assert.equal((await request(owner,'GET',employeePath+'/assignments')).teams.length,1);
     const history=await request(owner,'GET',path+'/history?userId='+member);
     assert.equal(history.rows.find(row=>row.id===scheduled.id).previous.primaryDepartmentId,setup.departments[0].id);
     assert.equal(history.rows.find(row=>row.id===scheduled.id).status,'applied');
@@ -111,12 +115,22 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
       effortShares:[{userId:owner,percentage:25},{userId:member,percentage:75}]},201,org.id);
     await request(owner,'PATCH','/projects/'+project.id+'/tasks/'+task.id,
       {effortShares:[{userId:owner,percentage:25},{userId:member,percentage:50}]},400,org.id);
-    await request(owner,'POST','/projects/'+project.id+'/tasks',{name:'Unestimated task',assigneeId:member},201,org.id);
+    const unestimated=await request(owner,'POST','/projects/'+project.id+'/tasks',{name:'Unestimated task',assigneeId:member},201,org.id);
     const shared=await request(owner,'GET',path+'/workload?from=2027-01-04&to=2027-01-08&project='+project.id);
     assert.equal(shared.rows.find(row=>row.id===owner).allocated,5);
     assert.equal(shared.rows.find(row=>row.id===member).allocated,15);
     assert.equal(shared.rows.find(row=>row.id===member).available,40);
     assert.equal(shared.counts.unestimated,1);
+    const handover=await request(owner,'GET',employeePath+'/assignments');
+    await request(owner,'POST',employeePath+'/changes',{
+      kind:'transfer',changes:{projectRemovals:[project.id]},reason:'Incomplete handover',keepAssignments:true,assignmentVersion:handover.version,
+    },409);
+    await request(owner,'POST',employeePath+'/changes',{
+      kind:'transfer',changes:{projectRemovals:[project.id],taskReassignments:[{taskId:task.id,userId:owner},{taskId:unestimated.id,userId:owner}]},
+      reason:'Project handover',keepAssignments:true,assignmentVersion:handover.version,
+    },201);
+    await request(member,'GET','/projects/'+project.id,undefined,403,org.id);
+    assert.equal((await request(owner,'GET',employeePath+'/assignments')).tasks.length,0);
     const statusPath=path+'/employees/'+invitee.id+'/status';
     await request(owner,'POST',statusPath,{status:'inactive',reason:'End of assignment'});
     await request(invitee.id,'GET','/'+org.id+'/members',undefined,403,org.id);

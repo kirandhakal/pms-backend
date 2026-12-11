@@ -176,7 +176,7 @@ router.post("/:orgId/setup/departments/:id/archive",requireSetup(PermissionKey.D
             await m.update(UserOrganization,{organizationId:org,primaryDepartmentId:id.data,employmentStatus:"active"},{primaryDepartmentId:replacementId});
             await m.query(`UPDATE organization_workgroups SET department_ids=ARRAY(
                 SELECT DISTINCT unnest(array_replace(department_ids,$2::uuid,$3::uuid))
-            ) WHERE org_id=$1 AND $2=ANY(department_ids)`,[org,id.data,replacementId]);
+            ) WHERE org_id=$1 AND archived_at IS NULL AND $2=ANY(department_ids)`,[org,id.data,replacementId]);
         }
         await m.update(Department,{id:id.data,organizationId:org},{isActive:false});
     });
@@ -192,7 +192,7 @@ router.post("/:orgId/setup/teams",requireSetup(PermissionKey.EMPLOYEE_ASSIGN),va
                 JOIN users u ON u.id=membership."userId" WHERE membership."organizationId"=$1 AND membership."employmentStatus"='active' AND u."isActive") AS ok`,[org,team.departmentIds,people]);
         if(!valid.ok) throw new ApiError("Choose active departments and members from this organization.",400);
         const params=[org,team.name,team.departmentIds,team.leaderId,people];
-        const [previous]=team.id ? await m.query("SELECT member_ids,leader_id FROM organization_workgroups WHERE org_id=$1 AND id=$2",[org,team.id]) : [];
+        const [previous]=team.id ? await m.query("SELECT member_ids,leader_id FROM organization_workgroups WHERE org_id=$1 AND id=$2 AND archived_at IS NULL",[org,team.id]) : [];
         if(team.id&&!previous) throw new ApiError("Team not found",404);
         let teamId=team.id;
         if(teamId) {
@@ -204,6 +204,19 @@ router.post("/:orgId/setup/teams",requireSetup(PermissionKey.EMPLOYEE_ASSIGN),va
         await recordTeamChange(m,org,teamId!,req.user!.id,{members:previous?.member_ids??[],leader:previous?.leader_id??null},{members:people,leader:team.leaderId});
     });
     res.json({message:"Saved"});
+});
+router.post("/:orgId/setup/teams/:id/archive",requireSetup(PermissionKey.EMPLOYEE_ASSIGN),async(req,res)=>{
+    const org=String(req.params.orgId), id=z.uuid().safeParse(req.params.id);
+    if(!id.success) throw new ApiError("Invalid team",400);
+    await db.transaction(async m=>{
+        await lockOrganization(m,org);
+        const [team]=await m.query("SELECT member_ids,leader_id,archived_at FROM organization_workgroups WHERE org_id=$1 AND id=$2",[org,id.data]);
+        if(!team) throw new ApiError("Team not found",404);
+        if(team.archived_at) return;
+        await m.query("UPDATE organization_workgroups SET archived_at=now() WHERE org_id=$1 AND id=$2",[org,id.data]);
+        await recordTeamChange(m,org,id.data,req.user!.id,{members:team.member_ids,leader:team.leader_id},{members:[],leader:null});
+    });
+    res.json({message:"Archived"});
 });
 router.post("/:orgId/setup/roles",requireSetup(PermissionKey.ROLE_ASSIGN),validateBody(roleInput),async(req,res)=>{
     const input=roleInput.parse(req.body), organizationId=String(req.params.orgId);
@@ -303,7 +316,7 @@ router.post("/:orgId/setup/changes/:id/cancel",async(req,res)=>{
     if(!z.uuid().safeParse(id).success) throw new ApiError("Invalid change",400);
     const [change]=await db.query("SELECT kind FROM employment_changes WHERE org_id=$1 AND id=$2",[req.params.orgId,id]);
     if(!change || !res.locals.can(employmentPermission(change.kind))) throw new ApiError("Organization permission required",403);
-    const [,count]=await db.query("UPDATE employment_changes SET status='cancelled' WHERE org_id=$1 AND id=$2 AND status='scheduled' AND effective_at>now()",[req.params.orgId,id]);
+    const [,count]=await db.query("UPDATE employment_changes SET status='cancelled',resolved_at=now(),resolved_by=$3 WHERE org_id=$1 AND id=$2 AND status='scheduled' AND effective_at>now()",[req.params.orgId,id,req.user!.id]);
     if(!count) throw new ApiError("Future change not found",404);
     res.json({message:"Cancelled"});
 });

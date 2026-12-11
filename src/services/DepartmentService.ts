@@ -54,7 +54,7 @@ export async function departmentResponsibilities(manager: EntityManager, organiz
     const [members, teams, tasks, children] = await Promise.all([
         manager.query(`SELECT u.id,u.name FROM user_organizations m JOIN users u ON u.id=m."userId"
             WHERE m."organizationId"=$1 AND m."primaryDepartmentId"=$2 AND m."employmentStatus"='active' ORDER BY u.name`, [organizationId, id]),
-        manager.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND $2=ANY(department_ids) ORDER BY name", [organizationId, id]),
+        manager.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND archived_at IS NULL AND $2=ANY(department_ids) ORDER BY name", [organizationId, id]),
         manager.query(`SELECT t.id,t.name,t.status,p.name AS project FROM tasks t LEFT JOIN projects p ON p.id=t."projectId"
             WHERE t."departmentId"=$2 AND (p."teamId"=$1 OR (t."projectId" IS NULL AND t."teamId"=$1)) AND NOT t."isArchived"`, [organizationId, id]),
         manager.findBy(Department, { organizationId, parentId: id, isActive: true }),

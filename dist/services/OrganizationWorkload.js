@@ -11,7 +11,7 @@ const WorkloadService_1 = require("./WorkloadService");
 exports.organizationWorkloadQuery = zod_1.z.object({
     from: zod_1.z.iso.date(), to: zod_1.z.iso.date(), department: zod_1.z.uuid().optional(), team: zod_1.z.uuid().optional(),
     project: zod_1.z.uuid().optional(), employee: zod_1.z.uuid().optional(), structure: zod_1.z.enum(["current", "historical"]).default("current"),
-}).and(WorkloadService_1.periodSchema).refine(filter => filter.structure === "current" || Boolean(filter.department) && !filter.team, "Historical workload requires a department and uses dated department changes");
+}).and(WorkloadService_1.periodSchema).refine(filter => filter.structure === "current" || Boolean(filter.department) !== Boolean(filter.team), "For historical workload, choose one department or team");
 async function organizationWorkload(org, filters) {
     const { from, to, department, team, project, employee, structure } = filters;
     const historical = structure === "historical";
@@ -27,19 +27,21 @@ async function organizationWorkload(org, filters) {
             LEFT JOIN member_capacity c ON c.organization_id=$1 AND c.user_id=u.id
             WHERE m."organizationId"=$1 AND ($6 OR (m."employmentStatus"='active' AND u."isActive"))
             AND ($2::uuid IS NULL OR m."primaryDepartmentId"=$2)
-            AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM organization_workgroups w WHERE w.org_id=$1 AND w.id=$3 AND u.id=ANY(w.member_ids)))
+            AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM organization_workgroups w WHERE w.org_id=$1 AND w.archived_at IS NULL AND w.id=$3 AND u.id=ANY(w.member_ids)))
             AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM projects p JOIN project_members pm ON pm."projectId"=p.id
                 WHERE p."teamId"=$1 AND p.id=$4 AND pm."userId"=u.id))
-            AND ($5::uuid IS NULL OR u.id=$5) ORDER BY u.name,u.id`, [org, historical ? null : department ?? null, team ?? null, project ?? null, employee ?? null, historical]),
+            AND ($5::uuid IS NULL OR u.id=$5) ORDER BY u.name,u.id`, [org, historical ? null : department ?? null, historical ? null : team ?? null, project ?? null, employee ?? null, historical]),
         data_source_1.AppDataSource.query('SELECT id, "workflowId" FROM projects WHERE "teamId"=$1 AND ($2::uuid IS NULL OR id=$2)', [org, project ?? null]),
         data_source_1.AppDataSource.query('SELECT *,starts::text,ends::text FROM capacity_exceptions WHERE organization_id=$1 AND starts<=$3 AND ends>=$2', [org, from, to]),
         data_source_1.AppDataSource.query("SELECT thresholds FROM workload_settings WHERE organization_id=$1", [org]),
         historical ? data_source_1.AppDataSource.query(`SELECT e.user_id,(e.effective_at AT TIME ZONE coalesce(p.details->>'timezone','UTC'))::date::text AS day,
             e.changes->>'primaryDepartmentId' AS department,e.kind,e.changes ? 'primaryDepartmentId' AS moved,
-            e.changes->>'employmentStatus' AS employment_status FROM employment_changes e
+            e.changes->>'employmentStatus' AS employment_status,
+            e.changes->>'isMember' AS team_membership FROM employment_changes e
             LEFT JOIN organization_profiles p ON p.org_id=e.org_id
-            WHERE e.org_id=$1 AND e.status='applied' AND (e.kind IN ('enrollment','deactivation','reactivation') OR e.changes ? 'primaryDepartmentId')
-            ORDER BY e.effective_at,e.recorded_at,e.id`, [org]) : [],
+            WHERE e.org_id=$1 AND e.status='applied' AND (e.kind IN ('enrollment','deactivation','reactivation') OR e.changes ? 'primaryDepartmentId'
+                OR e.changes->>'teamId'=$2)
+            ORDER BY e.effective_at,e.recorded_at,e.id`, [org, team ?? null]) : [],
     ]);
     const ids = projectRows.map((p) => p.id);
     const workflows = projectRows.map((p) => p.workflowId).filter(Boolean);
@@ -57,7 +59,7 @@ async function organizationWorkload(org, filters) {
     const today = new Date().toISOString().slice(0, 10);
     const overdue = (task) => task.status !== Task_1.TaskStatus.DONE && !(0, WorkloadService_1.isCancelled)(task) && task.dueDate && new Date(task.dueDate).toISOString().slice(0, 10) < today;
     const departmentDays = new Map();
-    let unknownDepartmentEmployees = 0;
+    let unknownHistoryEmployees = 0;
     if (historical)
         for (const person of people) {
             const events = history.filter((event) => event.user_id === person.id).reverse();
@@ -68,14 +70,14 @@ async function organizationWorkload(org, filters) {
                 const status = events.find(event => event.day <= day && event.employment_status);
                 if (status?.employment_status === "inactive")
                     continue;
-                const event = events.find(event => event.day <= day && (event.moved || event.kind === "enrollment"));
+                const event = events.find(event => event.day <= day && (event.kind === "enrollment" || (team ? event.team_membership !== null : event.moved)));
                 if (!event)
                     missing = true;
-                if (event?.department === department)
+                if (event && (team ? event.team_membership === "true" : event.department === department))
                     days.add(day);
             }
             if (missing)
-                unknownDepartmentEmployees++;
+                unknownHistoryEmployees++;
             if (days.size)
                 departmentDays.set(person.id, days);
         }
@@ -119,7 +121,7 @@ async function organizationWorkload(org, filters) {
     const totalWeight = eligible.reduce((sum, task) => sum + weight(task), 0);
     const completedWeight = eligible.filter(t => t.status === Task_1.TaskStatus.DONE).reduce((sum, task) => sum + weight(task), 0);
     const unassigned = eligible.filter(task => !task.assigneeId).map(task => ({ id: task.id, name: task.name, projectId: task.projectId }));
-    return { rows, counts, structure, unknownDepartmentEmployees, unassigned,
+    return { rows, counts, structure, unknownHistoryEmployees, unassigned,
         progress: totalWeight ? completedWeight / totalWeight * 100 : null, progressUnit: comparable ? "hours" : "tasks",
         overload: settings[0]?.thresholds?.over ?? 100 };
 }

@@ -1,3 +1,4 @@
+import { OrganizationTeamArchive1798500000000 } from "../migrations/1798500000000-OrganizationTeamArchive";
 import { OrganizationGrants1798400000000 } from "../migrations/1798400000000-OrganizationGrants";
 import { OrganizationEmployees1798300000000 } from "../migrations/1798300000000-OrganizationEmployees";
 import { RateLimitStore1798200000000 } from "../migrations/1798200000000-RateLimitStore";
@@ -130,5 +131,5 @@ export const AppDataSource = new DataSource({
         MinutesOfMeeting,
         MomActionItem,
     ],
-    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000, DynamicWorkflows1797100000000, Capacity1797200000000, Workload1797300000000, Performance1797400000000, ReportArchives1797500000000, DocumentLinks1797600000000, ProjectGrants1797700000000, ReportJobs1797800000000, ProjectCapacity1797900000000, MeetingLinks1798000000000, ReportSharing1798100000000, RateLimitStore1798200000000, OrganizationEmployees1798300000000, OrganizationGrants1798400000000], subscribers: [],
+    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000, DynamicWorkflows1797100000000, Capacity1797200000000, Workload1797300000000, Performance1797400000000, ReportArchives1797500000000, DocumentLinks1797600000000, ProjectGrants1797700000000, ReportJobs1797800000000, ProjectCapacity1797900000000, MeetingLinks1798000000000, ReportSharing1798100000000, RateLimitStore1798200000000, OrganizationEmployees1798300000000, OrganizationGrants1798400000000, OrganizationTeamArchive1798500000000], subscribers: [],
 });

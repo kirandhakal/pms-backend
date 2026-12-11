@@ -95,7 +95,7 @@ async function workflowView(user, org, id) {
         const events = await m.query("SELECT * FROM project_phase_events WHERE project_id=$1 AND ($3::boolean OR stage_id=ANY($2::uuid[])) ORDER BY id DESC", [id, stages.map(s => s.id), access.can("workflow")]);
         const versions = access.can("workflow") ? await m.query("SELECT version,recorded_at,actor FROM project_workflow_versions WHERE project_id=$1 ORDER BY version DESC", [id]) : [];
         const departments = access.can("workflow") ? await m.query('SELECT id,name FROM departments WHERE "organizationId"=$1 AND "isActive" ORDER BY name', [org]) : [];
-        const teams = access.can("workflow") ? await m.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 ORDER BY name", [org]) : [];
+        const teams = access.can("workflow") ? await m.query("SELECT id,name FROM organization_workgroups WHERE org_id=$1 AND archived_at IS NULL ORDER BY name", [org]) : [];
         const approvals = await m.query("SELECT stage_id FROM project_phase_approvals WHERE stage_id=ANY($1::uuid[])", [stages.map(s => s.id)]);
         return { version, statuses: workflow.settings?.taskStatuses || exports.defaultTaskStatuses, methodology: plan?.methodology, stages: configuration(workflow, stages), events, versions, departments, teams, approvals: approvals.map((a) => a.stage_id) };
     });
@@ -177,7 +177,7 @@ async function editWorkflow(user, org, id, input, preview) {
             invalid("Stage ID already exists");
         const members = await m.findBy(ProjectMember_1.ProjectMember, { projectId: id });
         const depts = await m.query('SELECT id FROM departments WHERE "organizationId"=$1 AND "isActive"', [org]);
-        const teams = await m.query("SELECT id FROM organization_workgroups WHERE org_id=$1", [org]);
+        const teams = await m.query("SELECT id FROM organization_workgroups WHERE org_id=$1 AND archived_at IS NULL", [org]);
         for (const stage of data.stages) {
             if (stage.rules.members.some(u => !members.some(v => v.userId === u)) ||
                 stage.rules.departments.some(d => !depts.some((v) => v.id === d)) ||
