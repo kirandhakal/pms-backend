@@ -119,7 +119,11 @@ export async function updateMember(userId:string,orgId:string,id:string,input:un
    await m.update(Project,{id},{teamLeadId:data.userId});
   } else if(a.project.teamLeadId===data.userId) await m.query('UPDATE projects SET "teamLeadId"=NULL WHERE id=$1',[id]);
   const existing=await m.findOneBy(ProjectMember,{projectId:id,userId:data.userId});
-  return m.save(ProjectMember,m.create(ProjectMember,{...existing,projectId:id,...data}));
+  const saved=await m.save(ProjectMember,m.create(ProjectMember,{...existing,projectId:id,...data}));
+  if(existing?.role!==saved.role) await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,previous,changes)
+   VALUES($1,$2,$3,'project','Project assignment updated',now(),'applied',$4,$5)`,
+   [orgId,data.userId,userId,existing?{projectId:id,role:existing.role}:null,{projectId:id,role:saved.role}]);
+  return saved;
  });
 }
 export async function saveTask(userId:string,orgId:string,id:string,taskId:string|undefined,input:unknown,manager?:EntityManager) {

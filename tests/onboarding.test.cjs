@@ -117,6 +117,13 @@ test('onboarding, tenant isolation, invitations and approval', {skip:!process.en
     assert.equal(shared.rows.find(row=>row.id===member).allocated,15);
     assert.equal(shared.rows.find(row=>row.id===member).available,40);
     assert.equal(shared.counts.unestimated,1);
+    const statusPath=path+'/employees/'+invitee.id+'/status';
+    await request(owner,'POST',statusPath,{status:'inactive',reason:'End of assignment'});
+    await request(invitee.id,'GET','/'+org.id+'/members',undefined,403,org.id);
+    const statusHistory=await request(owner,'GET',path+'/history?userId='+invitee.id);
+    assert.equal(statusHistory.rows[0].kind,'deactivation');
+    await request(owner,'POST',statusPath,{status:'active',reason:'Returned'});
+    await request(invitee.id,'GET','/'+org.id+'/members',undefined,200,org.id);
     await request(owner,'PUT',path+'/profile',{name:'Studio',slug,policy:'invitation'});
     await request(member,'POST','/join-requests',{code:setup.profile.code},404);
   } finally {if(server)server.close();await db.destroy();}

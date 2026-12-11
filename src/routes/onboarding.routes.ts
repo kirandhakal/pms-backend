@@ -263,16 +263,16 @@ router.post("/:orgId/setup/changes/:id/cancel",async(req,res)=>{
 });
 router.get("/:orgId/setup/history",async(req,res)=>{
     const filter=z.object({userId:z.uuid().optional(),from:z.iso.date().optional(),to:z.iso.date().optional(),
-        teamId:z.uuid().optional(),page:z.coerce.number().int().min(1).max(10000).default(1),export:z.enum(["csv"]).optional()}).safeParse(req.query);
+        kind:z.enum(["enrollment","transfer","promotion","team","project","deactivation","reactivation","profile"]).optional(),teamId:z.uuid().optional(),page:z.coerce.number().int().min(1).max(10000).default(1),export:z.enum(["csv"]).optional()}).safeParse(req.query);
     if(!filter.success) throw new ApiError("Invalid history filter",400);
     if(filter.data.export && !res.locals.owner) throw new ApiError("Organization owner required to export",403);
-    const {userId,teamId,from,to,page}=filter.data;
+    const {userId,teamId,kind,from,to,page}=filter.data;
     const rows=await db.query(`SELECT e.*,u.name AS employee,a.name AS actor FROM employment_changes e
         LEFT JOIN users u ON u.id=e.user_id LEFT JOIN users a ON a.id=e.actor_id
         WHERE org_id=$1 AND ($2::uuid IS NULL OR user_id=$2) AND ($3::date IS NULL OR effective_at >= $3)
         AND ($4::date IS NULL OR effective_at < $4::date + 1)
-        AND ($6::text IS NULL OR e.changes->>'teamId'=$6)
-        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`,[req.params.orgId,userId??null,from??null,to??null,(page-1)*25,teamId??null]);
+        AND ($6::text IS NULL OR e.changes->>'teamId'=$6) AND ($7::text IS NULL OR e.kind=$7)
+        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`,[req.params.orgId,userId??null,from??null,to??null,(page-1)*25,teamId??null,kind??null]);
     if(filter.data.export) {
         const columns=["employee","actor","kind","effective_at","recorded_at","status","reason","previous","changes"];
         const csv=[columns.join(","),...rows.slice(0,25).map((row:Record<string,unknown>)=>columns.map(key=>
