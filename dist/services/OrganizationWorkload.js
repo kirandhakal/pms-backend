@@ -25,19 +25,20 @@ async function organizationWorkload(org, filters) {
             LEFT JOIN departments d ON d.id=m."primaryDepartmentId"
             LEFT JOIN organization_profiles p ON p.org_id=$1
             LEFT JOIN member_capacity c ON c.organization_id=$1 AND c.user_id=u.id
-            WHERE m."organizationId"=$1 AND m."employmentStatus"='active' AND u."isActive"
+            WHERE m."organizationId"=$1 AND ($6 OR (m."employmentStatus"='active' AND u."isActive"))
             AND ($2::uuid IS NULL OR m."primaryDepartmentId"=$2)
             AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM organization_workgroups w WHERE w.org_id=$1 AND w.id=$3 AND u.id=ANY(w.member_ids)))
             AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM projects p JOIN project_members pm ON pm."projectId"=p.id
                 WHERE p."teamId"=$1 AND p.id=$4 AND pm."userId"=u.id))
-            AND ($5::uuid IS NULL OR u.id=$5) ORDER BY u.name,u.id`, [org, historical ? null : department ?? null, team ?? null, project ?? null, employee ?? null]),
+            AND ($5::uuid IS NULL OR u.id=$5) ORDER BY u.name,u.id`, [org, historical ? null : department ?? null, team ?? null, project ?? null, employee ?? null, historical]),
         data_source_1.AppDataSource.query('SELECT id, "workflowId" FROM projects WHERE "teamId"=$1 AND ($2::uuid IS NULL OR id=$2)', [org, project ?? null]),
         data_source_1.AppDataSource.query('SELECT *,starts::text,ends::text FROM capacity_exceptions WHERE organization_id=$1 AND starts<=$3 AND ends>=$2', [org, from, to]),
         data_source_1.AppDataSource.query("SELECT thresholds FROM workload_settings WHERE organization_id=$1", [org]),
         historical ? data_source_1.AppDataSource.query(`SELECT e.user_id,(e.effective_at AT TIME ZONE coalesce(p.details->>'timezone','UTC'))::date::text AS day,
-            e.changes->>'primaryDepartmentId' AS department FROM employment_changes e
+            e.changes->>'primaryDepartmentId' AS department,e.kind,e.changes ? 'primaryDepartmentId' AS moved,
+            e.changes->>'employmentStatus' AS employment_status FROM employment_changes e
             LEFT JOIN organization_profiles p ON p.org_id=e.org_id
-            WHERE e.org_id=$1 AND e.status='applied' AND (e.kind='enrollment' OR e.changes ? 'primaryDepartmentId')
+            WHERE e.org_id=$1 AND e.status='applied' AND (e.kind IN ('enrollment','deactivation','reactivation') OR e.changes ? 'primaryDepartmentId')
             ORDER BY e.effective_at,e.recorded_at,e.id`, [org]) : [],
     ]);
     const ids = projectRows.map((p) => p.id);
@@ -59,12 +60,15 @@ async function organizationWorkload(org, filters) {
     let unknownDepartmentEmployees = 0;
     if (historical)
         for (const person of people) {
-            const events = history.filter((event) => event.user_id === person.id);
+            const events = history.filter((event) => event.user_id === person.id).reverse();
             const days = new Set();
             let missing = false;
             for (let date = new Date((person.joined > from ? person.joined : from) + "T00:00:00Z"); date <= new Date(to + "T00:00:00Z"); date.setUTCDate(date.getUTCDate() + 1)) {
                 const day = date.toISOString().slice(0, 10);
-                const event = [...events].reverse().find((event) => event.day <= day);
+                const status = events.find(event => event.day <= day && event.employment_status);
+                if (status?.employment_status === "inactive")
+                    continue;
+                const event = events.find(event => event.day <= day && (event.moved || event.kind === "enrollment"));
                 if (!event)
                     missing = true;
                 if (event?.department === department)

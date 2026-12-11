@@ -30,7 +30,7 @@ async function organizationAccess(userId, organizationId, m = data_source_1.AppD
     if (!user || membership?.employmentStatus === "inactive" || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId))
         throw new errorHandler_1.ApiError('Organization access denied', 403);
     const role = owner ? 'OWNER' : membership?.role || 'MEMBER';
-    return { organizationId, user, role, admin: owner || role === 'ADMIN' };
+    return { organizationId, user, role, admin: role === 'OWNER' || role === 'ADMIN' };
 }
 async function projectAccess(userId, projectId, organizationId, m = data_source_1.AppDataSource.manager) {
     const project = await m.findOneBy(Project_1.Project, { id: projectId });

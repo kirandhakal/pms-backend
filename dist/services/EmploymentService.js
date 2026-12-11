@@ -1,13 +1,15 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.employmentInput = void 0;
-exports.employmentAdmin = employmentAdmin;
+exports.employmentPermission = employmentPermission;
 exports.activeEmployee = activeEmployee;
 exports.assignmentPreview = assignmentPreview;
 exports.recordTeamChange = recordTeamChange;
 exports.scheduleEmployment = scheduleEmployment;
 exports.applyScheduledEmployment = applyScheduledEmployment;
 exports.setEmploymentStatus = setEmploymentStatus;
+const access_1 = require("../constants/access");
+const OrganizationGrants_1 = require("./OrganizationGrants");
 const node_crypto_1 = require("node:crypto");
 const zod_1 = require("zod");
 const data_source_1 = require("../config/data-source");
@@ -34,10 +36,13 @@ exports.employmentInput = zod_1.z.discriminatedUnion("kind", [
         }).strict() }),
 ]).and(zod_1.z.object({ reason: zod_1.z.string().trim().min(1).max(500), effectiveAt: zod_1.z.iso.datetime({ offset: true }).optional() }))
     .refine(input => Object.keys(input.changes).length > 0, "Choose at least one change");
-async function employmentAdmin(m, org, actor) {
+function employmentPermission(kind) {
+    return kind === "transfer" ? access_1.PermissionKey.EMPLOYEE_TRANSFER : kind === "promotion" ? access_1.PermissionKey.EMPLOYEE_PROMOTE : access_1.PermissionKey.MEMBER_MANAGE;
+}
+async function employmentAllowed(m, org, actor, permission) {
     const membership = await m.findOneBy(UserOrganization_1.UserOrganization, { organizationId: org, userId: actor, employmentStatus: "active" });
-    return membership && [UserOrganization_1.OrgMemberRole.ADMIN, UserOrganization_1.OrgMemberRole.OWNER].includes(membership.role)
-        && await m.existsBy(User_1.User, { id: actor, isActive: true });
+    return membership && await m.existsBy(User_1.User, { id: actor, isActive: true }) &&
+        (0, OrganizationGrants_1.orgCan)(membership.role, await (0, OrganizationGrants_1.organizationGrants)(m, org, actor), permission);
 }
 async function activeEmployee(m, org, userId) {
     const employee = await m.findOneBy(UserOrganization_1.UserOrganization, { organizationId: org, userId, employmentStatus: "active" });
@@ -132,8 +137,8 @@ async function applyChanges(m, employee, actor, changes) {
 async function scheduleEmployment(org, userId, actor, input) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         await (0, DepartmentService_1.lockOrganization)(m, org);
-        if (!await employmentAdmin(m, org, actor))
-            throw new errorHandler_1.ApiError("Organization administrator required", 403);
+        if (!await employmentAllowed(m, org, actor, employmentPermission(input.kind)))
+            throw new errorHandler_1.ApiError("Organization permission required", 403);
         const employee = await activeEmployee(m, org, userId);
         await validateChanges(m, org, employee, actor, input.changes);
         const previous = await existingValues(m, employee, input.changes);
@@ -165,7 +170,7 @@ async function applyScheduledEmployment() {
             if (!event)
                 return;
             try {
-                if (!await employmentAdmin(m, org, event.actor_id))
+                if (!await employmentAllowed(m, org, event.actor_id, employmentPermission(event.kind)))
                     throw new errorHandler_1.ApiError("Actor no longer authorized", 403);
                 const employee = await activeEmployee(m, org, event.user_id);
                 await validateChanges(m, org, employee, event.actor_id, event.changes);
@@ -189,8 +194,8 @@ async function applyScheduledEmployment() {
 async function setEmploymentStatus(org, userId, actor, status, reason) {
     return data_source_1.AppDataSource.transaction(async (m) => {
         const organization = await (0, DepartmentService_1.lockOrganization)(m, org);
-        if (!await employmentAdmin(m, org, actor))
-            throw new errorHandler_1.ApiError("Organization administrator required", 403);
+        if (!await employmentAllowed(m, org, actor, access_1.PermissionKey.MEMBER_MANAGE))
+            throw new errorHandler_1.ApiError("Organization permission required", 403);
         const employee = await m.findOneBy(UserOrganization_1.UserOrganization, { organizationId: org, userId });
         if (!employee)
             throw new errorHandler_1.ApiError("Employee not found", 404);

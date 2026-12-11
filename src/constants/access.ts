@@ -36,6 +36,14 @@ export enum PermissionKey {
     BROADCAST_VIEW = "BROADCAST_VIEW",
     MEMBER_MANAGE = "MEMBER_MANAGE",
     ROLE_ASSIGN = "ROLE_ASSIGN",
+    ORG_SETTINGS = "ORG_SETTINGS",
+    DEPARTMENT_MANAGE = "DEPARTMENT_MANAGE",
+    EMPLOYEE_ASSIGN = "EMPLOYEE_ASSIGN",
+    EMPLOYEE_TRANSFER = "EMPLOYEE_TRANSFER",
+    EMPLOYEE_PROMOTE = "EMPLOYEE_PROMOTE",
+    EMPLOYMENT_HISTORY = "EMPLOYMENT_HISTORY",
+    ORG_WORKLOAD = "ORG_WORKLOAD",
+    ORG_REPORT_EXPORT = "ORG_REPORT_EXPORT",
 }
 
 const LEGACY_ROLE_ALIAS: Record<string, AccessRole> = {
@@ -59,6 +67,14 @@ export const CREATOR_CONTROLLED_PERMISSIONS = new Set<PermissionKey>([
     PermissionKey.PROJECT_CREATE,
     PermissionKey.MEMBER_MANAGE,
     PermissionKey.ROLE_ASSIGN,
+    PermissionKey.ORG_SETTINGS,
+    PermissionKey.DEPARTMENT_MANAGE,
+    PermissionKey.EMPLOYEE_ASSIGN,
+    PermissionKey.EMPLOYEE_TRANSFER,
+    PermissionKey.EMPLOYEE_PROMOTE,
+    PermissionKey.EMPLOYMENT_HISTORY,
+    PermissionKey.ORG_WORKLOAD,
+    PermissionKey.ORG_REPORT_EXPORT,
     PermissionKey.WORKFLOW_BOARD_EDIT,
     PermissionKey.DASHBOARD_ANALYTICS,
     PermissionKey.VIEW_TEAM_ANALYTICS,
@@ -82,6 +98,14 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
     [PermissionKey.BROADCAST_VIEW]: "View broadcast",
     [PermissionKey.MEMBER_MANAGE]: "Manage members",
     [PermissionKey.ROLE_ASSIGN]: "Assign permissions",
+    [PermissionKey.ORG_SETTINGS]: "Edit organization settings",
+    [PermissionKey.DEPARTMENT_MANAGE]: "Manage departments",
+    [PermissionKey.EMPLOYEE_ASSIGN]: "Manage team assignments",
+    [PermissionKey.EMPLOYEE_TRANSFER]: "Transfer employees",
+    [PermissionKey.EMPLOYEE_PROMOTE]: "Promote employees",
+    [PermissionKey.EMPLOYMENT_HISTORY]: "View employment history",
+    [PermissionKey.ORG_WORKLOAD]: "View organization workload",
+    [PermissionKey.ORG_REPORT_EXPORT]: "Export organization reports",
 };
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<AccessRole, PermissionKey[]> = {

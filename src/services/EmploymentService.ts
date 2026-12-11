@@ -1,3 +1,5 @@
+import { PermissionKey } from "../constants/access";
+import { orgCan, organizationGrants } from "./OrganizationGrants";
 import { createHash } from "node:crypto";
 import { EntityManager } from "typeorm";
 import { z } from "zod";
@@ -27,10 +29,14 @@ export const employmentInput = z.discriminatedUnion("kind", [
 ]).and(z.object({ reason: z.string().trim().min(1).max(500), effectiveAt: z.iso.datetime({offset:true}).optional() }))
     .refine(input => Object.keys(input.changes).length > 0, "Choose at least one change");
 
-export async function employmentAdmin(m: EntityManager, org: string, actor: string) {
+export function employmentPermission(kind:string) {
+    return kind==="transfer"?PermissionKey.EMPLOYEE_TRANSFER:kind==="promotion"?PermissionKey.EMPLOYEE_PROMOTE:PermissionKey.MEMBER_MANAGE;
+}
+
+async function employmentAllowed(m: EntityManager, org: string, actor: string, permission:PermissionKey) {
     const membership = await m.findOneBy(UserOrganization, { organizationId:org, userId:actor, employmentStatus:"active" });
-    return membership && [OrgMemberRole.ADMIN, OrgMemberRole.OWNER].includes(membership.role)
-        && await m.existsBy(User, { id:actor, isActive:true });
+    return membership && await m.existsBy(User, { id:actor, isActive:true }) &&
+        orgCan(membership.role,await organizationGrants(m,org,actor),permission);
 }
 
 export async function activeEmployee(m: EntityManager, org: string, userId: string) {
@@ -131,7 +137,7 @@ async function applyChanges(m: EntityManager, employee: UserOrganization, actor:
 export async function scheduleEmployment(org: string, userId: string, actor: string, input: z.infer<typeof employmentInput>) {
     return db.transaction(async m => {
         await lockOrganization(m,org);
-        if (!await employmentAdmin(m,org,actor)) throw new ApiError("Organization administrator required",403);
+        if (!await employmentAllowed(m,org,actor,employmentPermission(input.kind))) throw new ApiError("Organization permission required",403);
         const employee = await activeEmployee(m,org,userId);
         await validateChanges(m,org,employee,actor,input.changes);
         const previous = await existingValues(m,employee,input.changes);
@@ -162,7 +168,7 @@ export async function applyScheduledEmployment() {
             const [event] = await m.query("SELECT * FROM employment_changes WHERE id=$1 AND status='scheduled' FOR UPDATE",[id]);
             if (!event) return;
             try {
-                if (!await employmentAdmin(m,org,event.actor_id)) throw new ApiError("Actor no longer authorized",403);
+                if (!await employmentAllowed(m,org,event.actor_id,employmentPermission(event.kind))) throw new ApiError("Actor no longer authorized",403);
                 const employee = await activeEmployee(m,org,event.user_id);
                 await validateChanges(m,org,employee,event.actor_id,event.changes);
                 const current = await existingValues(m,employee,event.changes);
@@ -183,7 +189,7 @@ export async function applyScheduledEmployment() {
 export async function setEmploymentStatus(org:string,userId:string,actor:string,status:"active"|"inactive",reason:string) {
     return db.transaction(async m=>{
         const organization=await lockOrganization(m,org);
-        if(!await employmentAdmin(m,org,actor)) throw new ApiError("Organization administrator required",403);
+        if(!await employmentAllowed(m,org,actor,PermissionKey.MEMBER_MANAGE)) throw new ApiError("Organization permission required",403);
         const employee=await m.findOneBy(UserOrganization,{organizationId:org,userId});
         if(!employee) throw new ApiError("Employee not found",404);
         if(employee.employmentStatus===status) return;

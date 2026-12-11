@@ -37,6 +37,14 @@ var PermissionKey;
     PermissionKey["BROADCAST_VIEW"] = "BROADCAST_VIEW";
     PermissionKey["MEMBER_MANAGE"] = "MEMBER_MANAGE";
     PermissionKey["ROLE_ASSIGN"] = "ROLE_ASSIGN";
+    PermissionKey["ORG_SETTINGS"] = "ORG_SETTINGS";
+    PermissionKey["DEPARTMENT_MANAGE"] = "DEPARTMENT_MANAGE";
+    PermissionKey["EMPLOYEE_ASSIGN"] = "EMPLOYEE_ASSIGN";
+    PermissionKey["EMPLOYEE_TRANSFER"] = "EMPLOYEE_TRANSFER";
+    PermissionKey["EMPLOYEE_PROMOTE"] = "EMPLOYEE_PROMOTE";
+    PermissionKey["EMPLOYMENT_HISTORY"] = "EMPLOYMENT_HISTORY";
+    PermissionKey["ORG_WORKLOAD"] = "ORG_WORKLOAD";
+    PermissionKey["ORG_REPORT_EXPORT"] = "ORG_REPORT_EXPORT";
 })(PermissionKey || (exports.PermissionKey = PermissionKey = {}));
 const LEGACY_ROLE_ALIAS = {
     SuperAdmin: ROLE.SUPER_ADMIN,
@@ -57,6 +65,14 @@ exports.CREATOR_CONTROLLED_PERMISSIONS = new Set([
     PermissionKey.PROJECT_CREATE,
     PermissionKey.MEMBER_MANAGE,
     PermissionKey.ROLE_ASSIGN,
+    PermissionKey.ORG_SETTINGS,
+    PermissionKey.DEPARTMENT_MANAGE,
+    PermissionKey.EMPLOYEE_ASSIGN,
+    PermissionKey.EMPLOYEE_TRANSFER,
+    PermissionKey.EMPLOYEE_PROMOTE,
+    PermissionKey.EMPLOYMENT_HISTORY,
+    PermissionKey.ORG_WORKLOAD,
+    PermissionKey.ORG_REPORT_EXPORT,
     PermissionKey.WORKFLOW_BOARD_EDIT,
     PermissionKey.DASHBOARD_ANALYTICS,
     PermissionKey.VIEW_TEAM_ANALYTICS,
@@ -79,6 +95,14 @@ exports.PERMISSION_LABELS = {
     [PermissionKey.BROADCAST_VIEW]: "View broadcast",
     [PermissionKey.MEMBER_MANAGE]: "Manage members",
     [PermissionKey.ROLE_ASSIGN]: "Assign permissions",
+    [PermissionKey.ORG_SETTINGS]: "Edit organization settings",
+    [PermissionKey.DEPARTMENT_MANAGE]: "Manage departments",
+    [PermissionKey.EMPLOYEE_ASSIGN]: "Manage team assignments",
+    [PermissionKey.EMPLOYEE_TRANSFER]: "Transfer employees",
+    [PermissionKey.EMPLOYEE_PROMOTE]: "Promote employees",
+    [PermissionKey.EMPLOYMENT_HISTORY]: "View employment history",
+    [PermissionKey.ORG_WORKLOAD]: "View organization workload",
+    [PermissionKey.ORG_REPORT_EXPORT]: "Export organization reports",
 };
 exports.DEFAULT_ROLE_PERMISSIONS = {
     [ROLE.SUDO_ADMIN]: Object.values(PermissionKey),

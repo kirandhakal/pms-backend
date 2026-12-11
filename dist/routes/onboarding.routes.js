@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const OrganizationGrants_1 = require("../services/OrganizationGrants");
 const OrganizationWorkload_1 = require("../services/OrganizationWorkload");
 const EmploymentService_1 = require("../services/EmploymentService");
 const User_1 = require("../entities/User");
@@ -72,6 +73,22 @@ router.post("/join-requests", (0, validate_1.validateBody)(zod_1.z.object({ code
         (SELECT 1 FROM user_organizations WHERE "organizationId"=$1 AND "userId"=$2) ON CONFLICT DO NOTHING`, [rows[0].org_id, req.user.id]);
     res.status(202).json({ message: "Request received." });
 });
+const setupPermissions = [
+    access_1.PermissionKey.ORG_SETTINGS, access_1.PermissionKey.DEPARTMENT_MANAGE, access_1.PermissionKey.EMPLOYEE_ASSIGN,
+    access_1.PermissionKey.ROLE_ASSIGN, access_1.PermissionKey.MEMBER_MANAGE, access_1.PermissionKey.EMPLOYEE_TRANSFER,
+    access_1.PermissionKey.EMPLOYEE_PROMOTE, access_1.PermissionKey.EMPLOYMENT_HISTORY, access_1.PermissionKey.ORG_WORKLOAD, access_1.PermissionKey.ORG_REPORT_EXPORT,
+];
+const employeePermissions = [
+    access_1.PermissionKey.MEMBER_MANAGE, access_1.PermissionKey.EMPLOYEE_ASSIGN, access_1.PermissionKey.EMPLOYEE_TRANSFER,
+    access_1.PermissionKey.EMPLOYEE_PROMOTE, access_1.PermissionKey.EMPLOYMENT_HISTORY,
+];
+function requireSetup(...permissions) {
+    return (_req, res, next) => {
+        if (!permissions.some(permission => res.locals.can(permission)))
+            throw new errorHandler_1.ApiError("Organization permission required", 403);
+        next();
+    };
+}
 // Keep every setup operation under the same organization-scoped authority check.
 router.use("/:orgId/setup", async (req, res, next) => {
     if (!zod_1.z.uuid().safeParse(req.params.orgId).success)
@@ -83,8 +100,12 @@ router.use("/:orgId/setup", async (req, res, next) => {
     const membership = await data_source_1.AppDataSource.getRepository(UserOrganization_1.UserOrganization).findOneBy({ organizationId, userId: req.user.id, employmentStatus: "active" });
     if (!await data_source_1.AppDataSource.manager.existsBy(Organization_1.Organization, { id: organizationId, isActive: true }))
         throw new errorHandler_1.ApiError("Organization not found", 404);
-    if (!membership || ![UserOrganization_1.OrgMemberRole.OWNER, UserOrganization_1.OrgMemberRole.ADMIN].includes(membership.role))
-        throw new errorHandler_1.ApiError("Organization administrator required.", 403);
+    if (!membership)
+        throw new errorHandler_1.ApiError("Active organization membership required", 403);
+    const grants = await (0, OrganizationGrants_1.organizationGrants)(data_source_1.AppDataSource.manager, organizationId, req.user.id);
+    res.locals.can = (key) => (0, OrganizationGrants_1.orgCan)(membership.role, grants, key);
+    if (!setupPermissions.some(key => res.locals.can(key)))
+        throw new errorHandler_1.ApiError("Organization permission required", 403);
     res.locals.owner = membership.role === UserOrganization_1.OrgMemberRole.OWNER;
     next();
 });
@@ -99,9 +120,14 @@ router.get("/:orgId/setup", async (req, res) => {
         data_source_1.AppDataSource.query("SELECT u.id,u.name FROM users u JOIN organization_join_requests r ON r.user_id=u.id WHERE r.org_id=$1 ORDER BY r.requested_at", [id]),
         data_source_1.AppDataSource.query('SELECT id,name FROM projects WHERE "teamId"=$1 ORDER BY name', [id])
     ]);
-    res.json({ profile: profile[0], departments, teams, roles, members, requests, projects });
+    const abilities = setupPermissions.filter(key => res.locals.can(key));
+    res.json({ profile: { ...profile[0], code: res.locals.can(access_1.PermissionKey.MEMBER_MANAGE) ? profile[0].code : undefined },
+        departments, teams: res.locals.can(access_1.PermissionKey.EMPLOYEE_ASSIGN) || res.locals.can(access_1.PermissionKey.EMPLOYEE_TRANSFER)
+            || res.locals.can(access_1.PermissionKey.EMPLOYMENT_HISTORY) || res.locals.can(access_1.PermissionKey.ORG_WORKLOAD) ? teams : [],
+        roles: res.locals.can(access_1.PermissionKey.ROLE_ASSIGN) || res.locals.can(access_1.PermissionKey.MEMBER_MANAGE) ? roles : [],
+        members, requests: res.locals.can(access_1.PermissionKey.MEMBER_MANAGE) ? requests : [], projects: res.locals.can(access_1.PermissionKey.ORG_WORKLOAD) ? projects : [], abilities });
 });
-router.put("/:orgId/setup/profile", (0, validate_1.validateBody)(profile), async (req, res) => {
+router.put("/:orgId/setup/profile", requireSetup(access_1.PermissionKey.ORG_SETTINGS), (0, validate_1.validateBody)(profile), async (req, res) => {
     const { name, slug, description, policy, ...details } = profile.parse(req.body);
     const id = req.params.orgId;
     await data_source_1.AppDataSource.transaction(async (m) => {
@@ -115,17 +141,17 @@ router.put("/:orgId/setup/profile", (0, validate_1.validateBody)(profile), async
     });
     res.json({ message: "Saved" });
 });
-router.post("/:orgId/setup/departments", (0, validate_1.validateBody)(DepartmentService_1.departmentInput), async (req, res) => {
+router.post("/:orgId/setup/departments", requireSetup(access_1.PermissionKey.DEPARTMENT_MANAGE), (0, validate_1.validateBody)(DepartmentService_1.departmentInput), async (req, res) => {
     const department = await data_source_1.AppDataSource.transaction(m => (0, DepartmentService_1.saveDepartment)(m, String(req.params.orgId), req.body));
     res.json(department);
 });
-router.get("/:orgId/setup/departments/:id", async (req, res) => {
+router.get("/:orgId/setup/departments/:id", requireSetup(access_1.PermissionKey.DEPARTMENT_MANAGE), async (req, res) => {
     const id = zod_1.z.uuid().safeParse(req.params.id);
     if (!id.success)
         throw new errorHandler_1.ApiError("Invalid department", 400);
     res.json(await (0, DepartmentService_1.departmentResponsibilities)(data_source_1.AppDataSource.manager, String(req.params.orgId), id.data));
 });
-router.post("/:orgId/setup/departments/:id/archive", (0, validate_1.validateBody)(zod_1.z.object({ replacementId: zod_1.z.uuid().nullable() })), async (req, res) => {
+router.post("/:orgId/setup/departments/:id/archive", requireSetup(access_1.PermissionKey.DEPARTMENT_MANAGE), (0, validate_1.validateBody)(zod_1.z.object({ replacementId: zod_1.z.uuid().nullable() })), async (req, res) => {
     const id = zod_1.z.uuid().safeParse(req.params.id);
     if (!id.success)
         throw new errorHandler_1.ApiError("Invalid department", 400);
@@ -159,7 +185,7 @@ router.post("/:orgId/setup/departments/:id/archive", (0, validate_1.validateBody
     });
     res.json({ message: "Archived" });
 });
-router.post("/:orgId/setup/teams", (0, validate_1.validateBody)(workgroup), async (req, res) => {
+router.post("/:orgId/setup/teams", requireSetup(access_1.PermissionKey.EMPLOYEE_ASSIGN), (0, validate_1.validateBody)(workgroup), async (req, res) => {
     const team = workgroup.parse(req.body), org = String(req.params.orgId);
     const people = [...new Set([...team.memberIds, ...(team.leaderId ? [team.leaderId] : [])])];
     await data_source_1.AppDataSource.transaction(async (m) => {
@@ -185,7 +211,7 @@ router.post("/:orgId/setup/teams", (0, validate_1.validateBody)(workgroup), asyn
     });
     res.json({ message: "Saved" });
 });
-router.post("/:orgId/setup/roles", (0, validate_1.validateBody)(roleInput), async (req, res) => {
+router.post("/:orgId/setup/roles", requireSetup(access_1.PermissionKey.ROLE_ASSIGN), (0, validate_1.validateBody)(roleInput), async (req, res) => {
     const input = roleInput.parse(req.body), organizationId = String(req.params.orgId);
     if (!res.locals.owner && input.permissions.some(p => access_1.CREATOR_CONTROLLED_PERMISSIONS.has(p)))
         throw new errorHandler_1.ApiError("Only the owner can grant these permissions.", 403);
@@ -199,7 +225,7 @@ router.post("/:orgId/setup/roles", (0, validate_1.validateBody)(roleInput), asyn
     });
     res.json({ message: "Saved" });
 });
-router.post("/:orgId/setup/requests/:userId", (0, validate_1.validateBody)(zod_1.z.object({ approve: zod_1.z.boolean() })), async (req, res) => {
+router.post("/:orgId/setup/requests/:userId", requireSetup(access_1.PermissionKey.MEMBER_MANAGE), (0, validate_1.validateBody)(zod_1.z.object({ approve: zod_1.z.boolean() })), async (req, res) => {
     const orgId = String(req.params.orgId), userId = String(req.params.userId);
     if (!zod_1.z.uuid().safeParse(userId).success)
         throw new errorHandler_1.ApiError("Invalid applicant", 400);
@@ -215,7 +241,7 @@ router.post("/:orgId/setup/requests/:userId", (0, validate_1.validateBody)(zod_1
     });
     res.json({ message: "Request reviewed" });
 });
-router.post("/:orgId/setup/invitations", (0, validate_1.validateBody)(inviteInput), async (req, res) => {
+router.post("/:orgId/setup/invitations", requireSetup(access_1.PermissionKey.MEMBER_MANAGE), (0, validate_1.validateBody)(inviteInput), async (req, res) => {
     const { email, roleId } = inviteInput.parse(req.body), organizationId = String(req.params.orgId);
     const [role] = roleId ? await data_source_1.AppDataSource.query('SELECT r.id,p.permissions FROM team_roles r LEFT JOIN organization_role_permissions p ON p.role_id=r.id WHERE r.id=$1 AND r."organizationId"=$2', [roleId, organizationId]) : [];
     if (roleId && !role)
@@ -236,20 +262,31 @@ router.post("/:orgId/setup/invitations", (0, validate_1.validateBody)(inviteInpu
     }
     res.status(201).json({ inviteUrl: url.href, emailSent });
 });
-const directoryQuery = zod_1.z.object({ page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), q: zod_1.z.string().trim().max(100).default("") });
-router.get("/:orgId/setup/employees", async (req, res) => {
+const directoryQuery = zod_1.z.object({ page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), q: zod_1.z.string().trim().max(100).default(""), department: zod_1.z.uuid().optional(), export: zod_1.z.enum(["csv"]).optional() });
+router.get("/:orgId/setup/employees", requireSetup(...employeePermissions), async (req, res) => {
     const filter = directoryQuery.safeParse(req.query);
     if (!filter.success)
         throw new errorHandler_1.ApiError("Invalid directory filter", 400);
-    const { page, q } = filter.data;
-    const rows = await data_source_1.AppDataSource.query(`SELECT u.id,u.name,u.email,m."joinedAt",m.designation,m.grade,m."employeeIdentifier",m."reportingManagerId",
+    const { page, q, department, export: format } = filter.data;
+    if (format && (!res.locals.can(access_1.PermissionKey.ORG_REPORT_EXPORT) || !res.locals.can(access_1.PermissionKey.EMPLOYMENT_HISTORY))) {
+        throw new errorHandler_1.ApiError("Employment history and report export permissions required", 403);
+    }
+    const rows = await data_source_1.AppDataSource.query(`SELECT u.id,u.name,u.email,m."joinedAt",m.designation,CASE WHEN $4 THEN m.grade END AS grade,
+        CASE WHEN $4 THEN m."employeeIdentifier" END AS "employeeIdentifier",m."reportingManagerId",
         m."primaryDepartmentId",m."employmentStatus",m.role,d.name AS department
         FROM user_organizations m JOIN users u ON u.id=m."userId" LEFT JOIN departments d ON d.id=m."primaryDepartmentId"
         WHERE m."organizationId"=$1 AND ($2='' OR strpos(lower(u.name),lower($2))>0 OR strpos(lower(u.email),lower($2))>0)
-        ORDER BY u.name,u.id LIMIT 26 OFFSET $3`, [req.params.orgId, q, (page - 1) * 25]);
+        AND ($5::uuid IS NULL OR m."primaryDepartmentId"=$5)
+        ORDER BY u.name,u.id LIMIT 26 OFFSET $3`, [req.params.orgId, q, (page - 1) * 25,
+        res.locals.can(access_1.PermissionKey.EMPLOYMENT_HISTORY) || res.locals.can(access_1.PermissionKey.EMPLOYEE_PROMOTE), department ?? null]);
+    if (format) {
+        const columns = ["name", "department", "designation", "employmentStatus", "joinedAt"];
+        const csv = [columns.join(","), ...rows.slice(0, 25).map((row) => columns.map(key => (0, ReportArchiveService_1.csvCell)(row[key])).join(","))].join("\r\n");
+        return res.json({ csv });
+    }
     res.json({ rows: rows.slice(0, 25), hasMore: rows.length > 25 });
 });
-router.post("/:orgId/setup/employees", (0, validate_1.validateBody)(zod_1.z.object({ email: zod_1.z.email() })), async (req, res) => {
+router.post("/:orgId/setup/employees", requireSetup(access_1.PermissionKey.MEMBER_MANAGE), (0, validate_1.validateBody)(zod_1.z.object({ email: zod_1.z.email() })), async (req, res) => {
     const org = String(req.params.orgId);
     await data_source_1.AppDataSource.transaction(async (m) => {
         await (0, DepartmentService_1.lockOrganization)(m, org);
@@ -264,7 +301,7 @@ router.post("/:orgId/setup/employees", (0, validate_1.validateBody)(zod_1.z.obje
     });
     res.status(201).json({ message: "Member enrolled" });
 });
-router.get("/:orgId/setup/employees/:userId/assignments", async (req, res) => {
+router.get("/:orgId/setup/employees/:userId/assignments", requireSetup(access_1.PermissionKey.EMPLOYEE_TRANSFER), async (req, res) => {
     const org = String(req.params.orgId), id = String(req.params.userId);
     if (!zod_1.z.uuid().safeParse(id).success)
         throw new errorHandler_1.ApiError("Invalid employee", 400);
@@ -277,7 +314,7 @@ router.post("/:orgId/setup/employees/:userId/changes", (0, validate_1.validateBo
         throw new errorHandler_1.ApiError("Invalid employee", 400);
     res.status(201).json(await (0, EmploymentService_1.scheduleEmployment)(String(req.params.orgId), id, req.user.id, req.body));
 });
-router.post("/:orgId/setup/employees/:userId/status", (0, validate_1.validateBody)(zod_1.z.object({
+router.post("/:orgId/setup/employees/:userId/status", requireSetup(access_1.PermissionKey.MEMBER_MANAGE), (0, validate_1.validateBody)(zod_1.z.object({
     status: zod_1.z.enum(["active", "inactive"]), reason: zod_1.z.string().trim().min(1).max(500),
 })), async (req, res) => {
     const id = String(req.params.userId);
@@ -290,25 +327,28 @@ router.post("/:orgId/setup/changes/:id/cancel", async (req, res) => {
     const id = String(req.params.id);
     if (!zod_1.z.uuid().safeParse(id).success)
         throw new errorHandler_1.ApiError("Invalid change", 400);
+    const [change] = await data_source_1.AppDataSource.query("SELECT kind FROM employment_changes WHERE org_id=$1 AND id=$2", [req.params.orgId, id]);
+    if (!change || !res.locals.can((0, EmploymentService_1.employmentPermission)(change.kind)))
+        throw new errorHandler_1.ApiError("Organization permission required", 403);
     const [, count] = await data_source_1.AppDataSource.query("UPDATE employment_changes SET status='cancelled' WHERE org_id=$1 AND id=$2 AND status='scheduled' AND effective_at>now()", [req.params.orgId, id]);
     if (!count)
         throw new errorHandler_1.ApiError("Future change not found", 404);
     res.json({ message: "Cancelled" });
 });
-router.get("/:orgId/setup/history", async (req, res) => {
+router.get("/:orgId/setup/history", requireSetup(access_1.PermissionKey.EMPLOYMENT_HISTORY), async (req, res) => {
     const filter = zod_1.z.object({ userId: zod_1.z.uuid().optional(), from: zod_1.z.iso.date().optional(), to: zod_1.z.iso.date().optional(),
-        teamId: zod_1.z.uuid().optional(), page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), export: zod_1.z.enum(["csv"]).optional() }).safeParse(req.query);
+        kind: zod_1.z.enum(["enrollment", "transfer", "promotion", "team", "project", "deactivation", "reactivation", "profile"]).optional(), teamId: zod_1.z.uuid().optional(), page: zod_1.z.coerce.number().int().min(1).max(10000).default(1), export: zod_1.z.enum(["csv"]).optional() }).safeParse(req.query);
     if (!filter.success)
         throw new errorHandler_1.ApiError("Invalid history filter", 400);
-    if (filter.data.export && !res.locals.owner)
-        throw new errorHandler_1.ApiError("Organization owner required to export", 403);
-    const { userId, teamId, from, to, page } = filter.data;
+    if (filter.data.export && !res.locals.can(access_1.PermissionKey.ORG_REPORT_EXPORT))
+        throw new errorHandler_1.ApiError("Organization report export permission required", 403);
+    const { userId, teamId, kind, from, to, page } = filter.data;
     const rows = await data_source_1.AppDataSource.query(`SELECT e.*,u.name AS employee,a.name AS actor FROM employment_changes e
         LEFT JOIN users u ON u.id=e.user_id LEFT JOIN users a ON a.id=e.actor_id
         WHERE org_id=$1 AND ($2::uuid IS NULL OR user_id=$2) AND ($3::date IS NULL OR effective_at >= $3)
         AND ($4::date IS NULL OR effective_at < $4::date + 1)
-        AND ($6::text IS NULL OR e.changes->>'teamId'=$6)
-        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`, [req.params.orgId, userId ?? null, from ?? null, to ?? null, (page - 1) * 25, teamId ?? null]);
+        AND ($6::text IS NULL OR e.changes->>'teamId'=$6) AND ($7::text IS NULL OR e.kind=$7)
+        ORDER BY effective_at DESC,e.id DESC LIMIT 26 OFFSET $5`, [req.params.orgId, userId ?? null, from ?? null, to ?? null, (page - 1) * 25, teamId ?? null, kind ?? null]);
     if (filter.data.export) {
         const columns = ["employee", "actor", "kind", "effective_at", "recorded_at", "status", "reason", "previous", "changes"];
         const csv = [columns.join(","), ...rows.slice(0, 25).map((row) => columns.map(key => (0, ReportArchiveService_1.csvCell)(key === "previous" || key === "changes" ? JSON.stringify(row[key]) : row[key])).join(","))].join("\r\n");
@@ -317,25 +357,28 @@ router.get("/:orgId/setup/history", async (req, res) => {
     }
     res.json({ rows: rows.slice(0, 25), hasMore: rows.length > 25 });
 });
-router.get("/:orgId/setup/invitations", async (req, res) => {
+router.get("/:orgId/setup/invitations", requireSetup(access_1.PermissionKey.MEMBER_MANAGE), async (req, res) => {
     const rows = await data_source_1.AppDataSource.query(`SELECT id,email,"expiresAt" FROM invitations WHERE organizationid=$1
         AND status='pending' AND "expiresAt">now() AND NOT coalesce((metadata->>'isLinkInvite')::boolean,false)
         ORDER BY "createdAt" DESC LIMIT 100`, [req.params.orgId]);
     res.json(rows);
 });
-router.get("/:orgId/setup/workload", async (req, res) => {
-    const input = OrganizationWorkload_1.organizationWorkloadQuery.and(zod_1.z.object({ export: zod_1.z.enum(["csv"]).optional() })).safeParse(req.query);
+router.get("/:orgId/setup/workload", requireSetup(access_1.PermissionKey.ORG_WORKLOAD), async (req, res) => {
+    const input = OrganizationWorkload_1.organizationWorkloadQuery.and(zod_1.z.object({ export: zod_1.z.enum(["csv"]).optional(), page: zod_1.z.coerce.number().int().min(1).max(10000).default(1) })).safeParse(req.query);
     if (!input.success)
         throw new errorHandler_1.ApiError("Choose valid filters and a date range of at most one year", 400);
-    if (input.data.export && !res.locals.owner)
-        throw new errorHandler_1.ApiError("Organization owner required to export", 403);
+    if (input.data.export && !res.locals.can(access_1.PermissionKey.ORG_REPORT_EXPORT))
+        throw new errorHandler_1.ApiError("Organization report export permission required", 403);
     const report = await (0, OrganizationWorkload_1.organizationWorkload)(String(req.params.orgId), input.data);
     if (input.data.export) {
         const csv = ["Employee,Department,Available hours,Allocated hours,Utilization %",
             ...report.rows.map((row) => [row.name, row.department, row.available, row.allocated, row.utilization].map(ReportArchiveService_1.csvCell).join(","))].join("\r\n");
         return res.json({ csv });
     }
-    res.json(report);
+    const offset = (input.data.page - 1) * 25;
+    res.json({ ...report, rows: report.rows.slice(offset, offset + 25), hasMore: report.rows.length > offset + 25,
+        totals: { available: report.rows.reduce((sum, row) => sum + row.available, 0),
+            allocated: report.rows.reduce((sum, row) => sum + row.allocated, 0) } });
 });
 const setupError = (error, _req, res, next) => {
     if (error.code === "23505") {

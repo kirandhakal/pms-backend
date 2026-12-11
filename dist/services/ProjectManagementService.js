@@ -155,7 +155,11 @@ async function updateMember(userId, orgId, id, input) {
         else if (a.project.teamLeadId === data.userId)
             await m.query('UPDATE projects SET "teamLeadId"=NULL WHERE id=$1', [id]);
         const existing = await m.findOneBy(ProjectMember_1.ProjectMember, { projectId: id, userId: data.userId });
-        return m.save(ProjectMember_1.ProjectMember, m.create(ProjectMember_1.ProjectMember, { ...existing, projectId: id, ...data }));
+        const saved = await m.save(ProjectMember_1.ProjectMember, m.create(ProjectMember_1.ProjectMember, { ...existing, projectId: id, ...data }));
+        if (existing?.role !== saved.role)
+            await m.query(`INSERT INTO employment_changes(org_id,user_id,actor_id,kind,reason,effective_at,status,previous,changes)
+   VALUES($1,$2,$3,'project','Project assignment updated',now(),'applied',$4,$5)`, [orgId, data.userId, userId, existing ? { projectId: id, role: existing.role } : null, { projectId: id, role: saved.role }]);
+        return saved;
     });
 }
 async function saveTask(userId, orgId, id, taskId, input, manager) {

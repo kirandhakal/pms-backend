@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.organizationService = exports.OrganizationService = void 0;
+const EmploymentService_1 = require("./EmploymentService");
 const crypto_1 = __importDefault(require("crypto"));
 const ProjectAccess_1 = require("./ProjectAccess");
 const typeorm_1 = require("typeorm");
@@ -18,7 +19,6 @@ const ActivityLog_1 = require("../entities/ActivityLog");
 const ActivityLogService_1 = require("./ActivityLogService");
 const access_1 = require("../constants/access");
 const OrganizationPermission_1 = require("../entities/OrganizationPermission");
-const PermissionService_1 = require("./PermissionService");
 const Role_1 = require("../entities/Role");
 const Organization_1 = require("../entities/Organization");
 const UserOrganization_1 = require("../entities/UserOrganization");
@@ -30,7 +30,6 @@ class OrganizationService {
         this.inviteRepo = data_source_1.AppDataSource.getRepository(Invitation_1.Invitation);
         this.permissionRepo = data_source_1.AppDataSource.getRepository(OrganizationPermission_1.OrganizationPermission);
         this.activityLogService = new ActivityLogService_1.ActivityLogService();
-        this.permissionService = new PermissionService_1.PermissionService();
         this.roleRepo = data_source_1.AppDataSource.getRepository(Role_1.Role);
         this.organizationRepo = data_source_1.AppDataSource.getRepository(Organization_1.Organization);
         this.userOrganizationRepo = data_source_1.AppDataSource.getRepository(UserOrganization_1.UserOrganization);
@@ -371,30 +370,23 @@ class OrganizationService {
     }
     async removeMember(actorId, teamId, memberId) {
         await this.ensureMemberManager(actorId, teamId);
-        const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
-        if (!member || member.team?.id !== teamId)
+        const member = await this.userRepo.findOneBy({ id: memberId });
+        if (!member)
             throw new Error("Member not found in organization");
-        const organization = await this.organizationRepo.findOneBy({ id: teamId });
-        const membership = await this.userOrganizationRepo.findOneBy({ organizationId: teamId, userId: memberId });
-        if (organization?.ownerId === memberId || membership?.role === UserOrganization_1.OrgMemberRole.OWNER)
-            throw new Error("Organization owners are protected");
-        member.team = undefined;
-        member.organizationId = undefined;
-        if (member.legacyRole !== User_1.UserRole.SUDO_ADMIN)
-            member.legacyRole = User_1.UserRole.MEMBER;
-        const saved = await this.userRepo.save(member);
-        await this.userOrganizationRepo.delete({ userId: memberId, organizationId: teamId });
-        await this.activityLogService.log({ action: ActivityLog_1.ActivityAction.MEMBER_REMOVED, actorId, targetUserId: memberId, teamId, details: `${saved.email} removed from organization` });
-        return { id: saved.id, email: saved.email };
+        await (0, EmploymentService_1.setEmploymentStatus)(teamId, memberId, actorId, "inactive", "Removed from organization");
+        await this.activityLogService.log({ action: ActivityLog_1.ActivityAction.MEMBER_REMOVED, actorId, targetUserId: memberId, teamId,
+            details: `${member.email} removed from organization` });
+        return { id: member.id, email: member.email };
     }
     async getMembers(teamId) {
         const team = await this.teamRepo.findOne({ where: { id: teamId }, relations: ["members"] });
         if (!team)
             throw new Error("Organization not found");
         const members = await this.userOrganizationRepo.find({
-            where: { organizationId: teamId, employmentStatus: "active" }, relations: ["user"],
+            where: { organizationId: teamId }, relations: ["user"],
         });
-        return [...new Map([...team.members, ...members.map(member => member.user)].filter(user => user.isActive).map(user => [user.id, user])).values()];
+        const inactive = new Set(members.filter(member => member.employmentStatus === "inactive").map(member => member.userId));
+        return [...new Map([...team.members, ...members.map(member => member.user)].filter(user => user.isActive && !inactive.has(user.id)).map(user => [user.id, user])).values()];
     }
     async getActivity(teamId, limit = 50) {
         await this.teamRepo.findOneOrFail({ where: { id: teamId } });
@@ -402,30 +394,35 @@ class OrganizationService {
     }
     async getMemberPermissions(actorId, teamId, memberId) {
         await this.ensureMemberManager(actorId, teamId);
-        const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
-        if (!member || member.team?.id !== teamId)
+        if (!await this.userOrganizationRepo.existsBy({ organizationId: teamId, userId: memberId, employmentStatus: "active" })) {
             throw new Error("Member not found in organization");
+        }
         const explicit = await this.permissionRepo.find({ where: { team: { id: teamId }, user: { id: memberId } } });
-        const effective = await this.permissionService.getEffectivePermissions(member);
-        return { memberId, explicitPermissions: explicit.map((entry) => entry.permission), effectivePermissions: Array.from(effective) };
+        const permissions = explicit.map(entry => entry.permission);
+        return { memberId, explicitPermissions: permissions, effectivePermissions: permissions };
     }
     async setMemberPermissions(actorId, teamId, memberId, permissions) {
         const actor = await this.ensureMemberManager(actorId, teamId);
+        const access = await (0, ProjectAccess_1.organizationAccess)(actorId, teamId);
+        if (access.role !== "OWNER" && !await this.permissionRepo.existsBy({ team: { id: teamId }, user: { id: actorId }, permission: access_1.PermissionKey.ROLE_ASSIGN })) {
+            throw new Error("Role assignment permission required");
+        }
         await this.assertRoleAssignment(actorId, teamId, User_1.UserRole.MEMBER, permissions);
-        const member = await this.userRepo.findOne({ where: { id: memberId }, relations: ["team"] });
-        if (!member || member.team?.id !== teamId)
+        const membership = await this.userOrganizationRepo.findOneBy({ organizationId: teamId, userId: memberId, employmentStatus: "active" });
+        if (!membership)
             throw new Error("Member not found in organization");
-        if (member.id === actor.id && permissions.includes(access_1.PermissionKey.MEMBER_MANAGE) === false) {
-            throw new Error("You cannot revoke your own member management permission");
-        }
-        const deduped = Array.from(new Set(permissions));
-        const validPermissions = deduped.filter((permission) => Object.values(access_1.PermissionKey).includes(permission));
-        await this.permissionRepo.delete({ team: { id: teamId }, user: { id: memberId } });
-        if (validPermissions.length > 0) {
-            const rows = validPermissions.map((permission) => this.permissionRepo.create({ team: { id: teamId }, user: { id: memberId }, grantedBy: { id: actor.id }, permission }));
-            await this.permissionRepo.save(rows);
-        }
-        await this.activityLogService.log({ action: ActivityLog_1.ActivityAction.MEMBER_ROLE_UPDATED, actorId, targetUserId: memberId, teamId, details: `Updated member permissions: ${validPermissions.join(", ") || "none"}` });
+        if (membership.role === UserOrganization_1.OrgMemberRole.OWNER || memberId === actorId)
+            throw new Error("These member permissions are protected");
+        const deduped = this.sanitizePermissions(permissions);
+        await data_source_1.AppDataSource.transaction(async (m) => {
+            await m.delete(OrganizationPermission_1.OrganizationPermission, { team: { id: teamId }, user: { id: memberId } });
+            if (deduped.length)
+                await m.save(OrganizationPermission_1.OrganizationPermission, deduped.map(permission => ({
+                    team: { id: teamId }, user: { id: memberId }, grantedBy: { id: actor.id }, permission,
+                })));
+        });
+        await this.activityLogService.log({ action: ActivityLog_1.ActivityAction.MEMBER_ROLE_UPDATED, actorId, targetUserId: memberId, teamId,
+            details: `Updated member permissions: ${deduped.join(", ") || "none"}` });
         return this.getMemberPermissions(actorId, teamId, memberId);
     }
 }
