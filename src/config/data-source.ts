@@ -68,8 +68,6 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const nodeEnv = (process.env.NODE_ENV || "").trim().toLowerCase();
-
 const databaseUrl = process.env.DATABASE_URL;
 
 const databaseHost = process.env.DATABASE_HOST || process.env.DB_HOST || "localhost";
@@ -89,7 +87,7 @@ export const AppDataSource = new DataSource({
             password: databasePassword,
             database: databaseName
         }),
-    synchronize: nodeEnv === "development",
+    synchronize: false,
     logging: false,
     entities: [ProjectDocument, ProjectDocumentLink, OrganizationResource, ResourceAllocation, Notification,
         User,

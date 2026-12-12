@@ -50,8 +50,13 @@ BOOTSTRAP_SECRET=optional_one_time_secret
 
 ```bash
 npm install
+npm run migration:run
 npm run dev
 ```
+
+The migrations can initialize an empty PostgreSQL database. If an existing
+database was managed by schema synchronization, reconcile its schema and
+migration history before running migrations.
 
 Build:
 

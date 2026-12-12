@@ -69,7 +69,6 @@ const ChatAttachment_1 = require("../entities/ChatAttachment");
 const ChatEvent_1 = require("../entities/ChatEvent");
 const dotenv_1 = __importDefault(require("dotenv"));
 dotenv_1.default.config();
-const nodeEnv = (process.env.NODE_ENV || "").trim().toLowerCase();
 const databaseUrl = process.env.DATABASE_URL;
 const databaseHost = process.env.DATABASE_HOST || process.env.DB_HOST || "localhost";
 const databasePort = Number(process.env.DATABASE_PORT || process.env.DB_PORT || 5432);
@@ -87,7 +86,7 @@ exports.AppDataSource = new typeorm_1.DataSource({
             password: databasePassword,
             database: databaseName
         }),
-    synchronize: nodeEnv === "development",
+    synchronize: false,
     logging: false,
     entities: [ProjectAssets_1.ProjectDocument, ProjectAssets_1.ProjectDocumentLink, ProjectAssets_1.OrganizationResource, ProjectAssets_1.ResourceAllocation, Notification_1.Notification,
         User_1.User,
