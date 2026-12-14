@@ -2,6 +2,7 @@ import { MigrationInterface, QueryRunner } from "typeorm";
 
 export class OrganizationOnboarding1796900000000 implements MigrationInterface {
     async up(db: QueryRunner) {
+        await db.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`);
         await db.query(`CREATE TABLE organization_profiles (
             org_id uuid PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
             code text NOT NULL UNIQUE, policy text NOT NULL DEFAULT 'approval' CHECK(policy IN ('approval','invitation')),
