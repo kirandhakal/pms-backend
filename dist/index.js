@@ -3,6 +3,10 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const EmploymentService_1 = require("./services/EmploymentService");
+const router_1 = require("./docs/router");
+const ReportArchiveService_1 = require("./services/ReportArchiveService");
+const rateLimit_1 = require("./middlewares/rateLimit");
 require("reflect-metadata");
 const http_1 = require("http");
 const chat_1 = require("./realtime/chat");
@@ -30,12 +34,33 @@ app.get("/health/ready", async (_req, res) => {
         res.status(503).json({ status: "unavailable" });
     }
 });
-app.use("/api", routes_1.default);
+app.get(/^\/api\/docs$/, (_req, res) => res.redirect(308, "/api/docs/"));
+app.use("/api/docs/", router_1.docsRouter);
+app.use("/api", (0, rateLimit_1.rateLimit)("api-ip", 300, 60), routes_1.default);
 app.use(errorHandler_1.notFoundHandler);
 app.use(errorHandler_1.errorHandler);
 data_source_1.AppDataSource.initialize()
     .then(() => {
     console.log("Data Source has been initialized!");
+    for (const [name, run] of [["report", ReportArchiveService_1.runReportSchedules], ["employment", EmploymentService_1.applyScheduledEmployment]]) {
+        let running = false;
+        const tick = async () => {
+            if (running)
+                return;
+            running = true;
+            try {
+                await run();
+            }
+            catch (error) {
+                console.error(`Scheduled ${name} job failed`, error);
+            }
+            finally {
+                running = false;
+            }
+        };
+        void tick();
+        setInterval(tick, 60000).unref();
+    }
     const server = (0, http_1.createServer)(app);
     (0, chat_1.attachChat)(server);
     server.listen(PORT, () => {

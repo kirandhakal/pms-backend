@@ -19,6 +19,19 @@ export enum StageVisibility {
 }
 
 export interface StageSettings {
+    rules?: {
+        dependencies: string[];
+        departments: string[];
+        teams: string[];
+        roles: string[];
+        members: string[];
+        optional: boolean;
+        parallel: boolean;
+        deadline?: string;
+        entry: string;
+        exit: string;
+        deliverables: string;
+    };
     autoAssignTo?: string;
     requireApproval?: boolean;
     approverRoles?: string[];

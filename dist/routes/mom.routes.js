@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const meetingAccess_1 = require("../middlewares/meetingAccess");
 const express_1 = require("express");
 const auth_1 = require("../middlewares/auth");
 const MeetingController_1 = require("../controllers/MeetingController");
@@ -28,6 +29,7 @@ const convertToTaskSchema = zod_1.z.object({
     projectId: zod_1.z.string().uuid(),
 });
 router.use(auth_1.authenticate);
+router.use(meetingAccess_1.meetingAccess);
 // Action-item routes first (more specific than /:momId)
 router.patch("/action-items/:actionItemId", (0, validate_1.validateBody)(updateActionItemSchema), ctrl.updateActionItem);
 router.post("/action-items/:actionItemId/convert-to-task", (0, validate_1.validateBody)(convertToTaskSchema), (0, auditLogger_1.auditLog)({

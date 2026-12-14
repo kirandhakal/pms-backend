@@ -1,3 +1,7 @@
+import { applyScheduledEmployment } from "./services/EmploymentService";
+import { docsRouter } from "./docs/router";
+import {runReportSchedules} from "./services/ReportArchiveService";
+import { rateLimit } from './middlewares/rateLimit';
 import "reflect-metadata";
 import { createServer } from "http";
 import { attachChat } from "./realtime/chat";
@@ -29,13 +33,28 @@ app.get("/health/ready", async (_req, res) => {
     }
 });
 
-app.use("/api", routes);
+app.get(/^\/api\/docs$/, (_req, res) => res.redirect(308, "/api/docs/"));
+app.use("/api/docs/", docsRouter);
+
+app.use("/api", rateLimit("api-ip", 300, 60), routes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
 AppDataSource.initialize()
     .then(() => {
         console.log("Data Source has been initialized!");
+        for (const [name, run] of [["report",runReportSchedules],["employment",applyScheduledEmployment]] as const) {
+            let running=false;
+            const tick=async()=>{
+                if(running) return;
+                running=true;
+                try { await run(); }
+                catch(error) { console.error(`Scheduled ${name} job failed`,error); }
+                finally { running=false; }
+            };
+            void tick();
+            setInterval(tick,60000).unref();
+        }
         const server = createServer(app);
         attachChat(server);
         server.listen(PORT, () => {

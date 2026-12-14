@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.organizationAccess = organizationAccess;
 exports.projectAccess = projectAccess;
 exports.visibleStages = visibleStages;
+exports.stageVisible = stageVisible;
 exports.projectTasks = projectTasks;
 exports.taskAccess = taskAccess;
 exports.requireManagement = requireManagement;
@@ -26,10 +27,10 @@ async function organizationAccess(userId, organizationId, m = data_source_1.AppD
     const membership = await m.findOneBy(UserOrganization_1.UserOrganization, { userId, organizationId });
     const legacyMembership = await m.findOneBy(TeamMembership_1.TeamMembership, { userId, teamId: organizationId });
     const owner = org?.ownerId === userId || team?.createdById === userId;
-    if (!user || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId))
+    if (!user || membership?.employmentStatus === "inactive" || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId))
         throw new errorHandler_1.ApiError('Organization access denied', 403);
     const role = owner ? 'OWNER' : membership?.role || 'MEMBER';
-    return { organizationId, user, role, admin: owner || role === 'ADMIN' };
+    return { organizationId, user, role, admin: role === 'OWNER' || role === 'ADMIN' };
 }
 async function projectAccess(userId, projectId, organizationId, m = data_source_1.AppDataSource.manager) {
     const project = await m.findOneBy(Project_1.Project, { id: projectId });
@@ -40,17 +41,24 @@ async function projectAccess(userId, projectId, organizationId, m = data_source_
     if (!org.admin && !member && project.managerId !== userId && project.teamLeadId !== userId)
         throw new errorHandler_1.ApiError('Project access denied', 403);
     const role = project.managerId === userId ? 'PROJECT_MANAGER' : project.teamLeadId === userId ? 'TEAM_LEAD' : member?.role || (org.admin ? 'ORG_CREATOR' : 'MEMBER');
+    if (project.visibility === "management" && !org.admin && role !== "PROJECT_MANAGER" && role !== "TEAM_LEAD")
+        throw new errorHandler_1.ApiError("Project access denied", 403);
     const manageMembers = org.admin || role === 'PROJECT_MANAGER';
-    return { ...org, project, role, manageMembers, manage: manageMembers || role === 'TEAM_LEAD' };
+    const grants = await m.query('SELECT permission FROM project_permission_grants WHERE project_id=$1 AND user_id=$2', [projectId, userId]);
+    const can = (permission) => manageMembers || grants.some((g) => g.permission === permission);
+    return { ...org, project, role, manageMembers, can, manage: manageMembers || role === 'TEAM_LEAD' };
 }
 async function visibleStages(access, userId, m = data_source_1.AppDataSource.manager) {
     if (!access.project.workflowId)
         return [];
     const stages = await m.find(WorkflowStage_1.WorkflowStage, { where: { workflowId: access.project.workflowId, isActive: true }, order: { order: 'ASC' } });
-    if (access.manage)
+    if (access.manage || access.can("workflow"))
         return stages;
     const membership = await m.find(WorkflowStageMember_1.WorkflowStageMember, { where: { userId } });
-    return stages.filter(s => (s.visibility === 'PROJECT_WIDE' || membership.some(x => x.stageId === s.id)) && (!s.settings?.category && !s.settings?.visibleToRoles || (0, workflow_stages_1.canViewStage)(s, access.role)));
+    return stages.filter(s => stageVisible(s, access.role, membership.some(x => x.stageId === s.id)));
+}
+function stageVisible(s, role, member) {
+    return (s.visibility === "PROJECT_WIDE" || member) && (!s.settings?.category && !s.settings?.visibleToRoles || (0, workflow_stages_1.canViewStage)(s, role));
 }
 async function projectTasks(access, userId, m = data_source_1.AppDataSource.manager) {
     const stages = await visibleStages(access, userId, m);

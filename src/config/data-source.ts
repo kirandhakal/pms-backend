@@ -1,3 +1,23 @@
+import { OrganizationTeamArchive1798500000000 } from "../migrations/1798500000000-OrganizationTeamArchive";
+import { OrganizationGrants1798400000000 } from "../migrations/1798400000000-OrganizationGrants";
+import { OrganizationEmployees1798300000000 } from "../migrations/1798300000000-OrganizationEmployees";
+import { RateLimitStore1798200000000 } from "../migrations/1798200000000-RateLimitStore";
+import { ReportSharing1798100000000 } from "../migrations/1798100000000-ReportSharing";
+import { MeetingLinks1798000000000 } from "../migrations/1798000000000-MeetingLinks";
+import { ProjectCapacity1797900000000 } from "../migrations/1797900000000-ProjectCapacity";
+import { ReportJobs1797800000000 } from "../migrations/1797800000000-ReportJobs";
+import { ProjectGrants1797700000000 } from "../migrations/1797700000000-ProjectGrants";
+import { DocumentLinks1797600000000 } from "../migrations/1797600000000-DocumentLinks";
+import { ReportArchives1797500000000 } from "../migrations/1797500000000-ReportArchives";
+import { Performance1797400000000 } from "../migrations/1797400000000-Performance";
+import { Workload1797300000000 } from "../migrations/1797300000000-Workload";
+import { Capacity1797200000000 } from "../migrations/1797200000000-Capacity";
+import { DynamicWorkflows1797100000000 } from "../migrations/1797100000000-DynamicWorkflows";
+import { ProjectPlanning1797000000000 } from "../migrations/1797000000000-ProjectPlanning";
+import { OrganizationOnboarding1796900000000 } from "../migrations/1796900000000-OrganizationOnboarding";
+import { PersonalSubtasks1796800000000 } from "../migrations/1796800000000-PersonalSubtasks";
+import { PersonalWorkspace1796700000000 } from "../migrations/1796700000000-PersonalWorkspace";
+import { PasswordRecovery1796600000000 } from '../migrations/1796600000000-PasswordRecovery';
 import { InitialSchema1796391030334 } from "../migrations/1796391030334-InitialSchema";
 import { ProjectDocument, ProjectDocumentLink, OrganizationResource, ResourceAllocation } from '../entities/ProjectAssets';
 import { Notification } from "../entities/Notification";
@@ -48,8 +68,6 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const nodeEnv = (process.env.NODE_ENV || "").trim().toLowerCase();
-
 const databaseUrl = process.env.DATABASE_URL;
 
 const databaseHost = process.env.DATABASE_HOST || process.env.DB_HOST || "localhost";
@@ -69,7 +87,7 @@ export const AppDataSource = new DataSource({
             password: databasePassword,
             database: databaseName
         }),
-    synchronize: nodeEnv === "development",
+    synchronize: false,
     logging: false,
     entities: [ProjectDocument, ProjectDocumentLink, OrganizationResource, ResourceAllocation, Notification,
         User,
@@ -111,5 +129,5 @@ export const AppDataSource = new DataSource({
         MinutesOfMeeting,
         MomActionItem,
     ],
-    migrations: [InitialSchema1796391030334], subscribers: [],
+    migrations: [InitialSchema1796391030334, PasswordRecovery1796600000000, PersonalWorkspace1796700000000, PersonalSubtasks1796800000000, OrganizationOnboarding1796900000000, ProjectPlanning1797000000000, DynamicWorkflows1797100000000, Capacity1797200000000, Workload1797300000000, Performance1797400000000, ReportArchives1797500000000, DocumentLinks1797600000000, ProjectGrants1797700000000, ReportJobs1797800000000, ProjectCapacity1797900000000, MeetingLinks1798000000000, ReportSharing1798100000000, RateLimitStore1798200000000, OrganizationEmployees1798300000000, OrganizationGrants1798400000000, OrganizationTeamArchive1798500000000], subscribers: [],
 });

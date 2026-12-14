@@ -1,15 +1,21 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
+const password_recovery_routes_1 = __importDefault(require("./password-recovery.routes"));
+const rateLimit_1 = require("../middlewares/rateLimit");
 const express_1 = require("express");
 const AuthController_1 = require("../controllers/AuthController");
 const auth_1 = require("../middlewares/auth");
 const router = (0, express_1.Router)();
 const authController = new AuthController_1.AuthController();
-router.post("/register", authController.register);
-router.post("/login", authController.login);
+router.use(password_recovery_routes_1.default);
+router.post("/register", (0, rateLimit_1.rateLimit)("register", 5, 900), authController.register);
+router.post("/login", (0, rateLimit_1.rateLimit)("login-ip", 30, 900), (0, rateLimit_1.rateLimit)("login-email", 10, 900, true), authController.login);
 router.post("/logout", auth_1.authenticate, authController.logout);
 router.get("/me", auth_1.authenticate, authController.getCurrentUser);
 router.patch("/profile", auth_1.authenticate, authController.updateProfile);
-router.patch("/change-password", auth_1.authenticate, authController.changePassword);
+router.patch("/change-password", auth_1.authenticate, (0, rateLimit_1.rateLimit)("change-password", 10, 900), authController.changePassword);
 router.post("/setup-super-admin", authController.setupSuperAdmin);
 exports.default = router;

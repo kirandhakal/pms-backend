@@ -1,3 +1,4 @@
+import type { TaskStatus } from "./Task";
 import { 
     Entity, 
     PrimaryGeneratedColumn, 
@@ -15,6 +16,8 @@ import { WorkflowStage } from "./WorkflowStage";
 import { Task } from "./Task";
 
 export interface WorkflowSettings {
+    taskStatuses?: {name:string;category:TaskStatus}[];
+    explicitTransitions?: boolean;
     allowBackwardTransition?: boolean;
     requireAssignee?: boolean;
     autoAssignOnCreate?: boolean;

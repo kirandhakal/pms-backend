@@ -1,3 +1,7 @@
+import onboarding from "./onboarding.routes";
+import { organizationAccess } from "../services/ProjectAccess";
+import { ApiError } from "../middlewares/errorHandler";
+import { z } from "zod";
 import { Router } from "express";
 import { authenticate } from "../middlewares/auth";
 import { OrganizationController } from "../controllers/OrganizationController";
@@ -7,10 +11,19 @@ const organizationController = new OrganizationController();
 
 router.use(authenticate);
 
-router.post("/", organizationController.create);
+router.use(onboarding);
 router.get("/search", organizationController.search);
 router.post("/join", organizationController.join);
 router.get("/invites/:token/preview", organizationController.invitePreview);
+
+router.use("/:teamId", async (req, res, next) => {
+    const org = z.uuid().safeParse(req.params.teamId);
+    if (!org.success) return res.status(400).json({ message: "Invalid organization." });
+    const selected = req.get("X-Organization-Id");
+    if (selected && selected !== org.data) throw new ApiError("Organization not found", 404);
+    await organizationAccess(req.user!.id, org.data);
+    next();
+});
 
 router.get("/:teamId/members", organizationController.members);
 router.get("/:teamId/users/search", organizationController.searchUsers);

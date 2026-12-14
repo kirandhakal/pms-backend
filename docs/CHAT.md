@@ -12,15 +12,11 @@ The deployment has one backend instance and uses Socket.IO's in-memory adapter.
    origins in production). No token or message content should be logged; TypeORM
    query logging is disabled because queries contain session tokens and text.
 3. With an **existing initialized database**, run from backend:
-   `NODE_ENV=production npm run migration:run`.
-   This uses the configured `.env` database, not a separate production database.
+   `npm run migration:run`. This uses the configured `.env` database.
    Back up the database first and schedule a migration window: the migration adds
    sequences and indexes to existing message tables and backfills their order.
-   Do not run schema synchronization before this migration. The repository's
-   historical migrations are not a complete empty-database bootstrap; for a fresh
-   disposable local database, initialize the pre-chat schema first, or use the
-   existing `NODE_ENV=development` schema synchronization instead of this migration.
-   Never mix synchronization and migration execution on the same new schema.
+   Reconcile the schema and migration history first if the database was
+   previously managed by schema synchronization.
 4. Start backend with `npm run dev` (default port 5000).
 5. In frontend `.env.local`, set `NEXT_PUBLIC_SOCKET_URL=http://localhost:5000`
    and `API_URL=http://localhost:5000`, then run `npm run dev` (port 3000).

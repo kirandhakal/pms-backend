@@ -7,21 +7,6 @@ import { PermissionKey } from "../constants/access";
 const organizationService = new OrganizationService();
 
 export class OrganizationController {
-    async create(req: AuthRequest, res: Response) {
-        try {
-            const actorId = req.user?.id;
-            const { name } = req.body;
-            if (!actorId) {
-                res.status(401).json({ message: "Unauthorized" });
-                return;
-            }
-            const org = await organizationService.createOrganization(actorId, name);
-            res.status(201).json(org);
-        } catch (err: any) {
-            res.status(400).json({ message: err.message });
-        }
-    }
-
     async search(req: AuthRequest, res: Response) {
         try {
             const q = req.query.q as string | undefined;
@@ -63,9 +48,7 @@ export class OrganizationController {
                 res.json(result);
                 return;
             }
-            const { teamId } = req.body;
-            const member = await organizationService.joinOrganization(actorId, teamId);
-            res.json(member);
+            res.status(403).json({ message: "A valid organization invitation is required." });
         } catch (err: any) {
             res.status(400).json({ message: err.message });
         }

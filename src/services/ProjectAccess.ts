@@ -20,9 +20,9 @@ export async function organizationAccess(userId: string, organizationId: string,
     const membership = await m.findOneBy(UserOrganization, { userId, organizationId });
     const legacyMembership = await m.findOneBy(TeamMembership, { userId, teamId: organizationId });
     const owner = org?.ownerId === userId || team?.createdById === userId;
-    if (!user || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId)) throw new ApiError('Organization access denied', 403);
+    if (!user || membership?.employmentStatus==="inactive" || (!org && !team) || !(owner || membership || legacyMembership || user.team?.id === organizationId || user.organizationId === organizationId)) throw new ApiError('Organization access denied', 403);
     const role = owner ? 'OWNER' : membership?.role || 'MEMBER';
-    return { organizationId, user, role, admin: owner || role === 'ADMIN' };
+    return { organizationId, user, role, admin: role === 'OWNER' || role === 'ADMIN' };
 }
 export async function projectAccess(userId: string, projectId: string, organizationId?: string, m: EntityManager = db.manager) {
     const project = await m.findOneBy(Project, { id: projectId });
@@ -31,15 +31,21 @@ export async function projectAccess(userId: string, projectId: string, organizat
     const member = await m.findOneBy(ProjectMember, { projectId, userId });
     if (!org.admin && !member && project.managerId !== userId && project.teamLeadId !== userId) throw new ApiError('Project access denied', 403);
     const role = project.managerId === userId ? 'PROJECT_MANAGER' : project.teamLeadId === userId ? 'TEAM_LEAD' : member?.role || (org.admin ? 'ORG_CREATOR' : 'MEMBER');
+    if (project.visibility === "management" && !org.admin && role !== "PROJECT_MANAGER" && role !== "TEAM_LEAD") throw new ApiError("Project access denied",403);
     const manageMembers = org.admin || role === 'PROJECT_MANAGER';
-    return { ...org, project, role, manageMembers, manage: manageMembers || role === 'TEAM_LEAD' };
+    const grants=await m.query('SELECT permission FROM project_permission_grants WHERE project_id=$1 AND user_id=$2',[projectId,userId]);
+    const can=(permission:string)=>manageMembers||grants.some((g:{permission:string})=>g.permission===permission);
+    return { ...org, project, role, manageMembers, can, manage: manageMembers || role === 'TEAM_LEAD' };
 }
 export async function visibleStages(access: Awaited<ReturnType<typeof projectAccess>>, userId: string, m: EntityManager = db.manager) {
     if (!access.project.workflowId) return [];
     const stages = await m.find(WorkflowStage, { where: { workflowId: access.project.workflowId, isActive: true }, order: { order: 'ASC' } });
-    if (access.manage) return stages;
+    if (access.manage || access.can("workflow")) return stages;
     const membership = await m.find(WorkflowStageMember, { where: { userId } });
-    return stages.filter(s => (s.visibility === 'PROJECT_WIDE' || membership.some(x => x.stageId === s.id)) && (!s.settings?.category && !s.settings?.visibleToRoles || canViewStage(s, access.role as ProjectRole)));
+    return stages.filter(s => stageVisible(s,access.role,membership.some(x=>x.stageId===s.id)));
+}
+export function stageVisible(s:WorkflowStage, role:string, member:boolean) {
+    return (s.visibility==="PROJECT_WIDE" || member) && (!s.settings?.category && !s.settings?.visibleToRoles || canViewStage(s,role as ProjectRole));
 }
 export async function projectTasks(access: Awaited<ReturnType<typeof projectAccess>>, userId: string, m: EntityManager = db.manager) {
     const stages = await visibleStages(access, userId, m);

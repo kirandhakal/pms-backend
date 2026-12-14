@@ -9,7 +9,7 @@ type FrontendPermission = {
     scope: string;
 };
 
-const FRONTEND_PERMISSION_MAP: Record<PermissionKey, FrontendPermission[]> = {
+const FRONTEND_PERMISSION_MAP: Partial<Record<PermissionKey, FrontendPermission[]>> = {
     [PermissionKey.PROJECT_CREATE]: [{ resource: "workflows", action: "create", scope: "organization" }],
     [PermissionKey.TASK_CREATE]: [{ resource: "tasks", action: "create", scope: "organization" }],
     [PermissionKey.MEETING_SCHEDULE]: [{ resource: "meetings", action: "create", scope: "organization" }],
@@ -41,7 +41,7 @@ export class PermissionService {
         const normalizedRole = normalizeRole(user.legacyRole ?? user.role?.name ?? UserRole.GUEST);
         const roleKey = normalizedRole as keyof typeof DEFAULT_ROLE_PERMISSIONS;
         const defaults = DEFAULT_ROLE_PERMISSIONS[roleKey] ?? [];
-        const explicit = await this.getExplicitPermissions(user.id, user.team?.id);
+        const explicit = user.team?.id ? await this.getExplicitPermissions(user.id, user.team.id) : [];
 
         const permissions = new Set<PermissionKey>([...defaults, ...explicit]);
         if (normalizedRole === UserRole.SUDO_ADMIN || normalizedRole === UserRole.SUPER_ADMIN) {

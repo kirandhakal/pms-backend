@@ -1,3 +1,4 @@
+import personalRoutes from "./personal.routes";
 import notificationRoutes from "./notification.routes";
 import { Router } from "express";
 import authRoutes from "./auth.routes";
@@ -19,6 +20,9 @@ import contactRoutes from "./contact.routes";
 import { chatRouter } from "../realtime/chat";
 
 const router = Router();
+// Public submission must precede routers with catch-all authentication middleware.
+router.use("/contact", contactRoutes);
+router.use("/personal", personalRoutes);
 router.use("/chat", chatRouter);
 
 router.use("/notifications", notificationRoutes);
@@ -36,6 +40,5 @@ router.use(teamRoleRoutes);
 router.use("/meetings", meetingRoutes);
 router.use("/mom", momRoutes);
 router.use("/public", publicMeetingRoutes);
-router.use("/contact", contactRoutes);
 
 export default router;

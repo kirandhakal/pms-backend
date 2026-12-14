@@ -51,6 +51,10 @@ export class Meeting {
     @Index()
     projectId?: string;
 
+    @Column({type:'uuid',nullable:true}) taskId?: string;
+    @Column({type:'uuid',nullable:true}) stageId?: string;
+    @Column({type:'uuid',nullable:true}) workgroupId?: string;
+
     @ManyToOne(() => Channel, { nullable: true, onDelete: "SET NULL" })
     @JoinColumn({ name: "channelId" })
     channel?: Channel;

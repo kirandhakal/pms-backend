@@ -97,7 +97,7 @@ class AuthService {
         if (!user) {
             throw new errorHandler_1.ApiError("User not found", 404);
         }
-        const organizations = (user.userOrganizations ?? []).map((membership) => ({
+        const organizations = (user.userOrganizations ?? []).filter(membership => membership.employmentStatus === "active" && membership.organization?.isActive).map((membership) => ({
             id: membership.organization?.id ?? membership.organizationId,
             name: membership.organization?.name ?? "",
             slug: membership.organization?.slug ?? "",

@@ -18,7 +18,10 @@ dotenv_1.default.config();
 const transporter = nodemailer_1.default.createTransport({
     host: process.env.MAIL_HOST || "smtp.gmail.com",
     port: Number(process.env.MAIL_PORT) || 587,
-    secure: false, // true for 465, false for other ports
+    secure: Number(process.env.MAIL_PORT) === 465,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
     auth: {
         user: process.env.MAIL_USERNAME,
         pass: process.env.MAIL_PASSWORD,

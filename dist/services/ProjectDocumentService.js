@@ -8,6 +8,7 @@ exports.validateDocumentBytes = validateDocumentBytes;
 exports.uploadDocument = uploadDocument;
 exports.documentContent = documentContent;
 exports.linkDocument = linkDocument;
+const Meeting_1 = require("../entities/Meeting");
 const crypto_1 = require("crypto");
 const util_1 = require("util");
 const file_type_1 = require("file-type");
@@ -22,12 +23,24 @@ const errorHandler_1 = require("../middlewares/errorHandler");
 exports.documentTypes = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', csv: 'text/csv', txt: 'text/plain' };
 const documentLimit = () => Math.min(100, Math.max(1, Number(process.env.DOCUMENT_MAX_FILE_SIZE_MB) || 10)) * 1024 * 1024;
 exports.documentLimit = documentLimit;
-const documentDto = (d) => ({ id: d.id, name: d.name, mimeType: d.mimeType, size: d.size, roles: d.roles, projectId: d.projectId, createdAt: d.createdAt });
+const documentDto = (d) => ({ id: d.id, name: d.name, mimeType: d.mimeType, size: d.size, roles: d.roles, projectId: d.projectId, createdAt: d.createdAt, stageId: d.stageId, taskId: d.taskId, meetingId: d.meetingId, previousVersionId: d.previousVersionId });
 exports.documentDto = documentDto;
 async function canReadDocument(userId, orgId, d) {
     if (d.organizationId !== orgId || d.status !== 'ready')
         return false;
     try {
+        if (d.projectId) {
+            const access = await (0, ProjectAccess_1.projectAccess)(userId, d.projectId, orgId);
+            if (d.stageId && !(await (0, ProjectAccess_1.visibleStages)(access, userId)).some(s => s.id === d.stageId))
+                return false;
+            if (d.taskId && !(await (0, ProjectAccess_1.projectTasks)(access, userId)).some(t => t.id === d.taskId))
+                return false;
+            if (d.meetingId) {
+                const meeting = await data_source_1.AppDataSource.manager.findOne(Meeting_1.Meeting, { where: { id: d.meetingId, projectId: d.projectId, organizationId: orgId }, relations: ['participants'] });
+                if (!meeting || meeting.visibility !== 'PUBLIC' && meeting.createdById !== userId && !meeting.participants.some(p => p.userId === userId))
+                    return false;
+            }
+        }
         const a = d.projectId ? await (0, ProjectAccess_1.projectAccess)(userId, d.projectId, orgId) : await (0, ProjectAccess_1.organizationAccess)(userId, orgId);
         return !d.roles.length || d.roles.includes(a.role);
     }
@@ -49,9 +62,25 @@ async function documentList(userId, orgId, projectId, library) {
 }
 async function beginDocument(userId, orgId, projectId, input) {
     const a = await (0, ProjectAccess_1.projectAccess)(userId, projectId, orgId);
-    const data = zod_1.z.object({ name: zod_1.z.string().trim().min(1).max(200).refine(s => !/[\\/\x00-\x1f]/.test(s)), size: zod_1.z.number().int().positive().max((0, exports.documentLimit)()), library: zod_1.z.boolean().default(false), roles: zod_1.z.array(zod_1.z.string()).max(20).default([]) }).parse(input);
-    if (data.library ? !a.admin : !a.manage)
+    const data = zod_1.z.object({ stageId: zod_1.z.uuid().optional(), taskId: zod_1.z.uuid().optional(), meetingId: zod_1.z.uuid().optional(), previousVersionId: zod_1.z.uuid().optional(), name: zod_1.z.string().trim().min(1).max(200).refine(s => !/[\\/\x00-\x1f]/.test(s)), size: zod_1.z.number().int().positive().max((0, exports.documentLimit)()), library: zod_1.z.boolean().default(false), roles: zod_1.z.array(zod_1.z.string()).max(20).default([]) }).parse(input);
+    if (data.library ? !a.admin : !a.manage && !a.can("documents"))
         throw new errorHandler_1.ApiError('Document management permission required', 403);
+    if (data.library && (data.stageId || data.taskId || data.meetingId))
+        throw new errorHandler_1.ApiError('Resource links require a project document', 400);
+    if (data.stageId && !(await (0, ProjectAccess_1.visibleStages)(a, userId)).some(s => s.id === data.stageId))
+        throw new errorHandler_1.ApiError('Project stage not accessible', 403);
+    if (data.taskId && !(await (0, ProjectAccess_1.projectTasks)(a, userId)).some(t => t.id === data.taskId))
+        throw new errorHandler_1.ApiError('Project task not accessible', 403);
+    if (data.meetingId) {
+        const meeting = await data_source_1.AppDataSource.manager.findOne(Meeting_1.Meeting, { where: { id: data.meetingId, projectId, organizationId: orgId }, relations: ['participants'] });
+        if (!meeting || meeting.visibility !== 'PUBLIC' && meeting.createdById !== userId && !meeting.participants.some(p => p.userId === userId))
+            throw new errorHandler_1.ApiError('Project meeting not accessible', 403);
+    }
+    if (data.previousVersionId) {
+        const previous = await data_source_1.AppDataSource.manager.findOneBy(ProjectAssets_1.ProjectDocument, { id: data.previousVersionId });
+        if (!previous || previous.projectId !== (data.library ? null : projectId) || !await canReadDocument(userId, orgId, previous))
+            throw new errorHandler_1.ApiError('Previous document version not accessible', 403);
+    }
     if (!(0, ChatAttachmentService_1.storageConfigured)())
         throw new errorHandler_1.ApiError('Private document storage is not configured', 503);
     const allowed = data.library ? ['OWNER', 'ADMIN', 'MEMBER', 'GUEST'] : Object.values(ProjectMember_1.ProjectMemberRole);
@@ -63,7 +92,7 @@ async function beginDocument(userId, orgId, projectId, input) {
     const mimeType = exports.documentTypes[data.name.split('.').pop().toLowerCase()];
     if (!mimeType)
         throw new errorHandler_1.ApiError('Unsupported document type', 415);
-    const doc = await data_source_1.AppDataSource.getRepository(ProjectAssets_1.ProjectDocument).save(data_source_1.AppDataSource.getRepository(ProjectAssets_1.ProjectDocument).create({ organizationId: orgId, projectId: data.library ? null : projectId, name: data.name, size: data.size, roles: [...new Set(data.roles)], mimeType, uploaderId: userId, storageKey: `documents/${orgId}/${(0, crypto_1.randomUUID)()}` }));
+    const doc = await data_source_1.AppDataSource.getRepository(ProjectAssets_1.ProjectDocument).save(data_source_1.AppDataSource.getRepository(ProjectAssets_1.ProjectDocument).create({ organizationId: orgId, projectId: data.library ? null : projectId, name: data.name, size: data.size, stageId: data.stageId, taskId: data.taskId, meetingId: data.meetingId, previousVersionId: data.previousVersionId, roles: [...new Set(data.roles)], mimeType, uploaderId: userId, storageKey: `documents/${orgId}/${(0, crypto_1.randomUUID)()}` }));
     return { id: doc.id, mimeType: doc.mimeType };
 }
 async function validateDocumentBytes(body, name, mimeType, size) {
@@ -92,8 +121,11 @@ async function uploadDocument(userId, orgId, id, body) {
     if (!d || d.uploaderId !== userId || d.status !== 'pending' || Date.now() - d.createdAt.getTime() > 86400000)
         throw new errorHandler_1.ApiError('Pending upload not found or expired', 404);
     const a = d.projectId ? await (0, ProjectAccess_1.projectAccess)(userId, d.projectId, orgId) : await (0, ProjectAccess_1.organizationAccess)(userId, orgId);
-    if (d.projectId)
-        (0, ProjectAccess_1.requireManagement)(a);
+    if (d.projectId) {
+        const project = a;
+        if (!project.manage && !project.can("documents"))
+            throw new errorHandler_1.ApiError("Document permission required", 403);
+    }
     else if (!a.admin)
         throw new errorHandler_1.ApiError('Organization admin required', 403);
     await validateDocumentBytes(body, d.name, d.mimeType, d.size);
@@ -118,7 +150,8 @@ async function documentContent(userId, orgId, id) {
 }
 async function linkDocument(userId, orgId, projectId, id) {
     const a = await (0, ProjectAccess_1.projectAccess)(userId, projectId, orgId);
-    (0, ProjectAccess_1.requireManagement)(a);
+    if (!a.manage && !a.can("documents"))
+        throw new errorHandler_1.ApiError("Document permission required", 403);
     const d = await data_source_1.AppDataSource.getRepository(ProjectAssets_1.ProjectDocument).findOneBy({ id, organizationId: orgId });
     if (!d || d.projectId || !await canReadDocument(userId, orgId, d))
         throw new errorHandler_1.ApiError('Organization document not accessible', 403);

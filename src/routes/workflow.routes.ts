@@ -37,15 +37,23 @@ router.use(async (req, res, next) => {
    }
    return next();
   }
-  if(!z.uuid().safeParse(parts[0]).success)return next();
+  if(!z.uuid().safeParse(parts[0]).success)throw new ApiError("Invalid workflow ID",400);
   const p=await db.getRepository(Project).findOneBy({workflowId:parts[0]});
-  if(!p)return next();
-  const a=await projectAccess(req.user!.id,p.id,req.get('X-Organization-Id'));
   if(parts[1]==='stages'&&parts[2]&&parts[2]!=='reorder') {
    const stage=await db.getRepository(WorkflowStage).findOneBy({id:parts[2],workflowId:parts[0]});
    if(!stage)throw new ApiError('Stage not found in this workflow',404);
   }
-  if(req.method!=='GET')requireManagement(a);
+  if(!p){
+   const workflow=await db.manager.findOneBy(Workflow,{id:parts[0]});
+   if(!workflow || req.get('X-Organization-Id') && req.get('X-Organization-Id')!==workflow.organizationId) throw new ApiError("Workflow not found",404);
+   await organizationAccess(req.user!.id,workflow.organizationId);
+   return next();
+  }
+  const a=await projectAccess(req.user!.id,p.id,req.get('X-Organization-Id'));
+  if(req.method!=='GET'){
+   requireManagement(a);
+   if(parts[1]==='stages' && parts.length<=3) throw new ApiError('Edit project stages through the versioned project workflow editor',409);
+  }
   else {
    const stages=await visibleStages(a,req.user!.id);
    if(parts.length===1)return res.json({data:{id:p.workflowId,name:p.name+' Workflow',stages}});

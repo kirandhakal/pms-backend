@@ -20,6 +20,8 @@ export enum TaskPriority {
 }
 
 export interface TaskMetadata {
+    workflowStatus?: string;
+    blocked?: boolean;
     labels?: string[];
     customFields?: Record<string, any>;
     attachments?: Array<{
@@ -33,6 +35,12 @@ export interface TaskMetadata {
         text: string;
         completed: boolean;
     }>;
+    storyPoints?: number;
+    complexity?: string;
+    allocationPercent?: number;
+    effortShares?: {userId:string;percentage:number}[];
+    expectedDailyHours?: number;
+    dependencies?: string[];
     estimatedHours?: number;
     actualHours?: number;
 }

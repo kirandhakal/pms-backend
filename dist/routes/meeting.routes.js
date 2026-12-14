@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const meetingAccess_1 = require("../middlewares/meetingAccess");
 const express_1 = require("express");
 const auth_1 = require("../middlewares/auth");
 const auditLogger_1 = require("../middlewares/auditLogger");
@@ -13,6 +14,7 @@ const createMeetingSchema = zod_1.z.object({
     organizationId: zod_1.z.string().uuid().optional(),
     isPersonal: zod_1.z.boolean().optional(),
     projectId: zod_1.z.string().uuid().optional(),
+    taskId: zod_1.z.uuid().optional(), stageId: zod_1.z.uuid().optional(), workgroupId: zod_1.z.uuid().optional(),
     channelId: zod_1.z.string().uuid().optional(),
     title: zod_1.z.string().min(1).max(255),
     topic: zod_1.z.string().max(100).optional(),
@@ -31,6 +33,7 @@ const updateMeetingSchema = zod_1.z.object({
     durationMins: zod_1.z.number().int().positive().optional(),
     channelId: zod_1.z.string().uuid().optional(),
     projectId: zod_1.z.string().uuid().optional(),
+    taskId: zod_1.z.uuid().optional(), stageId: zod_1.z.uuid().optional(), workgroupId: zod_1.z.uuid().optional(),
     visibility: zod_1.z.enum(["PRIVATE", "PUBLIC"]).optional(),
     allowGuestJoin: zod_1.z.boolean().optional(),
 });
@@ -56,6 +59,7 @@ const generateMomSchema = zod_1.z.object({
     postToChannel: zod_1.z.boolean().optional(),
     convertActionItemsToTasks: zod_1.z.boolean().optional(),
     projectId: zod_1.z.string().uuid().optional(),
+    taskId: zod_1.z.uuid().optional(), stageId: zod_1.z.uuid().optional(), workgroupId: zod_1.z.uuid().optional(),
 });
 const markAttendanceSchema = zod_1.z.object({
     userId: zod_1.z.string().uuid(),
@@ -68,6 +72,7 @@ const joinInviteSchema = zod_1.z.object({
 router.use(auth_1.authenticate);
 router.get("/invites/:token/preview", ctrl.getInvitePreview);
 router.post("/join", (0, validate_1.validateBody)(joinInviteSchema), ctrl.joinViaInvite);
+router.use(meetingAccess_1.meetingAccess);
 router.post("/", (0, validate_1.validateBody)(createMeetingSchema), (0, auditLogger_1.auditLog)({ action: AuditLog_1.AuditAction.CREATE, resource: "meetings" }), ctrl.create);
 router.get("/", ctrl.list);
 router.get("/:id", ctrl.getById);
