@@ -19,7 +19,9 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
     }
 
     const statusCode = err?.statusCode || 500;
-    const message = err?.message || "Internal server error";
+    const message = statusCode >= 500
+        ? "Something went wrong. Please try again later."
+        : err?.message || "Unable to complete the request.";
 
     res.status(statusCode).json({ message });
 };

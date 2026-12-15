@@ -53,7 +53,6 @@ export class AuthService {
         const normalizedEmail = email.trim().toLowerCase();
         const user = await this.userRepo.findOne({
             where: { email: normalizedEmail },
-            relations: ["team"],
             select: ["id", "password", "legacyRole", "fullName", "username", "email", "avatarUrl", "organizationId", "isActive"]
         });
 
