@@ -83,3 +83,24 @@ jobs:
               exit 1
             fi
             dc ps
+            - name: Notify Discord
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            STATUS="✅ Deployment succeeded"
+            COLOR=3066993
+          else
+            STATUS="❌ Deployment failed"
+            COLOR=15158332
+          fi
+          curl -sf -H "Content-Type: application/json" \
+            -d '{
+              "embeds": [{
+                "title": "'"${STATUS}"'",
+                "description": "**Repo:** ${{ github.repository }}\n**Branch:** ${{ github.ref_name }}\n**Commit:** [`${{ github.sha }}`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }})\n**Triggered by:** ${{ github.actor }}\n**Run:** [View logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})",
+                "color": '"${COLOR}"'
+              }]
+            }' \
+            "${{ secrets.DISCORD_WEBHOOK_URL }}"
+
+            
